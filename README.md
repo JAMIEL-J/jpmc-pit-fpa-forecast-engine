@@ -26,7 +26,7 @@ All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Per
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | **JPM** | 43,413.3 | 50,525.4 | 54,523.2 | 51,350.3 | 57,048.0 |
 | **GS** | 10,203.9 | 12,730.8 | 14,474.1 | 12,503.3 | 17,176.0 |
-| **MS** | 9,788.9 | 12,112.9 | 13,819.2 | 11,447.1 | 17,049.0 |
+| **MS** | 9,788.9 | 12,112.9 | 13,819.2 | 11,447.1 | 17,025.0 |
 
 *Core-vs-Core check for JPM FY25 (stripping Q4 '25 `$2,200M` Apple Card provision from actuals, `Core Actual = $58,717.9M`):* `BASE` Forecast error is **`-14.0%`** vs. Naive **`-12.5%`**.
 
