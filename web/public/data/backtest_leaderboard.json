@@ -1,0 +1,89 @@
+{
+  "generated_at_utc": "2026-12-29T13:43:20Z",
+  "excluded_peers": [
+    {
+      "entity_id": "BAC",
+      "name": "Bank of America",
+      "reason": "Q1 2023 PCL ($931.0M reported vs. $797.0M standard us-gaap tags in companyfacts) uses a custom `bac:` XBRL extension tag ($134.0M gap) not exposed by SEC EDGAR companyfacts."
+    },
+    {
+      "entity_id": "C",
+      "name": "Citigroup",
+      "reason": "SEC EDGAR companyfacts (CIK0000831001.json) stops at 2025-12-31 (zero 2026 rows) and omits multi-tag HTM/AFS/HFS credit-loss components ($41M-$188M/qtr GAAP tie gap)."
+    }
+  ],
+  "records": [
+    {
+      "entity_id": "JPM",
+      "run_id": "FY24_ROLLING_ORIGIN",
+      "fiscal_year": 2024,
+      "cutoff_date": "2023-12-31",
+      "base_core_fcst_ni_m": 48858.8,
+      "naive_persistence_ni_m": 48833.9,
+      "reported_actual_ni_m": 58471.0,
+      "base_err_pct": -16.44,
+      "naive_err_pct": -16.48,
+      "beat_naive": true
+    },
+    {
+      "entity_id": "GS",
+      "run_id": "FY24_ROLLING_ORIGIN",
+      "fiscal_year": 2024,
+      "cutoff_date": "2023-12-31",
+      "base_core_fcst_ni_m": 8802.9,
+      "naive_persistence_ni_m": 8615.1,
+      "reported_actual_ni_m": 14276.0,
+      "base_err_pct": -38.34,
+      "naive_err_pct": -39.65,
+      "beat_naive": true
+    },
+    {
+      "entity_id": "MS",
+      "run_id": "FY24_ROLLING_ORIGIN",
+      "fiscal_year": 2024,
+      "cutoff_date": "2023-12-31",
+      "base_core_fcst_ni_m": 10178.8,
+      "naive_persistence_ni_m": 9955.0,
+      "reported_actual_ni_m": 13529.0,
+      "base_err_pct": -24.76,
+      "naive_err_pct": -26.42,
+      "beat_naive": true
+    },
+    {
+      "entity_id": "JPM",
+      "run_id": "FY25_PSEUDO_OOS",
+      "fiscal_year": 2025,
+      "cutoff_date": "2024-12-31",
+      "base_core_fcst_ni_m": 50525.4,
+      "naive_persistence_ni_m": 51350.3,
+      "reported_actual_ni_m": 57048.0,
+      "base_err_pct": -11.43,
+      "naive_err_pct": -9.99,
+      "beat_naive": false
+    },
+    {
+      "entity_id": "GS",
+      "run_id": "FY25_PSEUDO_OOS",
+      "fiscal_year": 2025,
+      "cutoff_date": "2024-12-31",
+      "base_core_fcst_ni_m": 12730.8,
+      "naive_persistence_ni_m": 12503.3,
+      "reported_actual_ni_m": 17176.0,
+      "base_err_pct": -25.88,
+      "naive_err_pct": -27.2,
+      "beat_naive": true
+    },
+    {
+      "entity_id": "MS",
+      "run_id": "FY25_PSEUDO_OOS",
+      "fiscal_year": 2025,
+      "cutoff_date": "2024-12-31",
+      "base_core_fcst_ni_m": 12112.9,
+      "naive_persistence_ni_m": 11447.1,
+      "reported_actual_ni_m": 17025.0,
+      "base_err_pct": -28.85,
+      "naive_err_pct": -32.76,
+      "beat_naive": true
+    }
+  ]
+}

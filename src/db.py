@@ -98,6 +98,22 @@ def _create_tables(con: duckdb.DuckDBPyConnection) -> None:
         """
     )
 
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ifrs_ecl_stages (
+            entity_id       VARCHAR NOT NULL,
+            period_end      DATE NOT NULL,
+            filing_date     DATE NOT NULL,
+            stage1_usd_m    DOUBLE NOT NULL,
+            stage2_usd_m    DOUBLE NOT NULL,
+            stage3_usd_m    DOUBLE NOT NULL,
+            total_ecl_usd_m DOUBLE NOT NULL,
+            source_url      VARCHAR NOT NULL,
+            PRIMARY KEY (entity_id, period_end, filing_date)
+        );
+        """
+    )
+
 
 def _create_pit_view(
     con: duckdb.DuckDBPyConnection, view_name: str, cutoff_date: str

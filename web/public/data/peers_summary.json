@@ -1,0 +1,68 @@
+{
+  "generated_at_utc": "2026-12-29T13:43:20Z",
+  "comparison_warning": null,
+  "excluded_peers": [
+    {
+      "entity_id": "BAC",
+      "name": "Bank of America",
+      "reason": "Q1 2023 PCL ($931.0M reported vs. $797.0M standard us-gaap tags in companyfacts) uses a custom `bac:` XBRL extension tag ($134.0M gap) not exposed by SEC EDGAR companyfacts."
+    },
+    {
+      "entity_id": "C",
+      "name": "Citigroup",
+      "reason": "SEC EDGAR companyfacts (CIK0000831001.json) stops at 2025-12-31 (zero 2026 rows) and omits multi-tag HTM/AFS/HFS credit-loss components ($41M-$188M/qtr GAAP tie gap)."
+    }
+  ],
+  "peers": [
+    {
+      "entity_id": "JPM",
+      "accounting_std": "US_GAAP",
+      "credit_standard": "CECL (ASC 326)",
+      "ingestion_mode": "SEC_EDGAR_AUTO",
+      "latest_period_end": "2026-09-30",
+      "latest_filing_date": "2026-11-03",
+      "fy25_net_rev_m": 182447.0,
+      "efficiency_ratio": 0.5242,
+      "comp_ratio": 0.2986,
+      "credit_cost_ratio": 0.0779,
+      "unscreened_periods": []
+    },
+    {
+      "entity_id": "GS",
+      "accounting_std": "US_GAAP",
+      "credit_standard": "CECL (ASC 326)",
+      "ingestion_mode": "SEC_EDGAR_AUTO",
+      "latest_period_end": "2026-09-30",
+      "latest_filing_date": "2026-11-02",
+      "fy25_net_rev_m": 58283.0,
+      "efficiency_ratio": 0.6442,
+      "comp_ratio": 0.3244,
+      "credit_cost_ratio": -0.0191,
+      "unscreened_periods": [
+        "2022",
+        "2024 Q2-Q4",
+        "2025",
+        "2026"
+      ]
+    },
+    {
+      "entity_id": "MS",
+      "accounting_std": "US_GAAP",
+      "credit_standard": "CECL (ASC 326)",
+      "ingestion_mode": "SEC_EDGAR_AUTO",
+      "latest_period_end": "2026-09-30",
+      "latest_filing_date": "2026-11-05",
+      "fy25_net_rev_m": 70645.0,
+      "efficiency_ratio": 0.6843,
+      "comp_ratio": 0.4136,
+      "credit_cost_ratio": 0.0049,
+      "unscreened_periods": [
+        "2022",
+        "2023 Q1-Q3",
+        "2024 Q2-Q4",
+        "2025",
+        "2026"
+      ]
+    }
+  ]
+}

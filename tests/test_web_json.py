@@ -1,0 +1,93 @@
+"""Verify exported web JSON files for schema, NaN-freedom, and DuckDB parity."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import duckdb
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB_DATA_DIR = ROOT / "web" / "public" / "data"
+DB_PATH = ROOT / "output" / "jpmc_fpa.duckdb"
+REQUIRED_ENTITIES = {"JPM", "GS", "MS"}
+REQUIRED_FILES = (
+    "peers_summary.json",
+    "backtest_leaderboard.json",
+    "variance_bridges.json",
+    "significant_items.json",
+)
+
+
+def _reject_nan(constant: str) -> None:
+    raise ValueError(f"Invalid JSON numeric constant: {constant}")
+
+
+def _load_strict(path: Path) -> dict:
+    assert path.exists(), f"Missing exported JSON: {path}"
+    return json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_nan)
+
+
+def test_all_json_files_valid_and_nan_free() -> None:
+    """All 4 JSON files must exist, parse strictly without NaN/Inf, and list excluded peers."""
+    for fname in REQUIRED_FILES:
+        data = _load_strict(WEB_DATA_DIR / fname)
+        assert "generated_at_utc" in data
+        excluded_ids = {p["entity_id"] for p in data["excluded_peers"]}
+        assert excluded_ids == {"BAC", "C"}
+
+
+def test_json_matches_duckdb_totals_within_1m() -> None:
+    """peers_summary and backtest_leaderboard must match DuckDB within $1.0M."""
+    peers_data = _load_strict(WEB_DATA_DIR / "peers_summary.json")
+    bt_data = _load_strict(WEB_DATA_DIR / "backtest_leaderboard.json")
+    vb_data = _load_strict(WEB_DATA_DIR / "variance_bridges.json")
+    sig_data = _load_strict(WEB_DATA_DIR / "significant_items.json")
+
+    assert {p["entity_id"] for p in peers_data["peers"]} >= REQUIRED_ENTITIES
+    assert {r["entity_id"] for r in bt_data["records"]} >= REQUIRED_ENTITIES
+    assert {r["entity_id"] for r in vb_data["annual"]} >= REQUIRED_ENTITIES
+    assert {i["entity_id"] for i in sig_data["items"]} >= REQUIRED_ENTITIES
+
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        db_rev = dict(
+            con.execute(
+                """
+                SELECT entity_id, SUM(value_usd_m)
+                FROM v_pit_2026_10_31
+                WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025 AND metric_id = 'NET_REV'
+                GROUP BY entity_id;
+                """
+            ).fetchall()
+        )
+        db_ni25 = dict(
+            con.execute(
+                """
+                SELECT entity_id, SUM(value_usd_m)
+                FROM v_pit_2026_10_31
+                WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025 AND metric_id = 'NET_INC'
+                GROUP BY entity_id;
+                """
+            ).fetchall()
+        )
+        db_fcst25 = dict(
+            con.execute(
+                """
+                SELECT entity_id, SUM(forecast_usd_m)
+                FROM forecast_runs
+                WHERE run_id = 'FY25_BLIND_BACKTEST' AND scenario = 'BASE' AND metric_id = 'NET_INC'
+                GROUP BY entity_id;
+                """
+            ).fetchall()
+        )
+
+    for p in peers_data["peers"]:
+        eid = p["entity_id"]
+        if eid in db_rev:
+            assert abs(p["fy25_net_rev_m"] - db_rev[eid]) <= 1.0
+
+    for rec in bt_data["records"]:
+        if rec["fiscal_year"] == 2025:
+            eid = rec["entity_id"]
+            assert abs(rec["reported_actual_ni_m"] - db_ni25[eid]) <= 1.0
+            assert abs(rec["base_core_fcst_ni_m"] - db_fcst25[eid]) <= 1.0

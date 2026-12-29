@@ -1,0 +1,2 @@
+entity_id,accounting_std,reporting_ccy,period_end,fiscal_year,fiscal_quarter,filing_date,source_url,data_source,NII,NIR,NET_REV,NIE,NIE_COMP,ECL_STAGE1,ECL_STAGE2,ECL_STAGE3,ECL_TOTAL,PTI,TAX,NET_INC,fx_translation_note
+# EXAMPLE (leave commented; do not populate fabricated data): HSBC,IFRS,USD,2025-12-31,2025,4,2026-02-19,https://www.hsbc.com/investors/results-and-announcements,IR_DATA_PACK,0,0,0,0,0,0,0,0,0,0,0,0,Reported USD

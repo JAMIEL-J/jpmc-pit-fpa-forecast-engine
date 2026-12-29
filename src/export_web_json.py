@@ -1,0 +1,282 @@
+"""Export DuckDB FP&A tables into flat, NaN-free JSON files for the web dashboard."""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.db import DB_PATH, get_connection
+from src.regime_map import comparison_warning, get_regime_spec
+
+WEB_DATA_DIR = Path(__file__).resolve().parent.parent / "web" / "public" / "data"
+
+EXCLUDED_PEERS = [
+    {
+        "entity_id": "BAC",
+        "name": "Bank of America",
+        "reason": "Q1 2023 PCL ($931.0M reported vs. $797.0M standard us-gaap tags in companyfacts) uses a custom `bac:` XBRL extension tag ($134.0M gap) not exposed by SEC EDGAR companyfacts.",
+    },
+    {
+        "entity_id": "C",
+        "name": "Citigroup",
+        "reason": "SEC EDGAR companyfacts (CIK0000831001.json) stops at 2025-12-31 (zero 2026 rows) and omits multi-tag HTM/AFS/HFS credit-loss components ($41M-$188M/qtr GAAP tie gap).",
+    },
+]
+
+UNSCREENED_PERIODS: dict[str, list[str]] = {
+    "JPM": [],
+    "GS": ["2022", "2024 Q2-Q4", "2025", "2026"],
+    "MS": ["2022", "2023 Q1-Q3", "2024 Q2-Q4", "2025", "2026"],
+}
+
+
+def _write_json(path: Path, payload: dict) -> int:
+    """Serialize payload with strict allow_nan=False and return byte size."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, indent=2, allow_nan=False)
+    path.write_text(text + "\n", encoding="utf-8")
+    return path.stat().st_size
+
+
+def export_all(
+    db_path: Path | str = DB_PATH, out_dir: Path | str = WEB_DATA_DIR
+) -> dict[str, tuple[int, int]]:
+    """Query DuckDB and write all 4 dashboard JSON files."""
+    out_path = Path(out_dir)
+    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    with get_connection(db_path) as con:
+        # 1. Peers summary
+        entity_meta = con.execute(
+            """
+            SELECT
+                entity_id,
+                ANY_VALUE(accounting_std) AS accounting_std,
+                MAX(period_end) AS latest_period_end,
+                MAX(filing_date) AS latest_filing_date
+            FROM raw_sec_line_items
+            WHERE segment = 'CONSOLIDATED'
+            GROUP BY entity_id
+            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'GS' THEN 2 WHEN 'MS' THEN 3 ELSE 4 END, entity_id;
+            """
+        ).fetchall()
+
+        fy25_ratios = {
+            row[0]: row[1:]
+            for row in con.execute(
+                """
+                SELECT
+                    entity_id,
+                    SUM(CASE WHEN metric_id = 'NET_REV' THEN value_usd_m END) AS net_rev,
+                    SUM(CASE WHEN metric_id = 'NIE' THEN value_usd_m END) AS nie,
+                    SUM(CASE WHEN metric_id = 'NIE_COMP' THEN value_usd_m END) AS nie_comp,
+                    SUM(CASE WHEN metric_id = 'PCL' THEN value_usd_m END) AS pcl
+                FROM v_pit_2026_10_31
+                WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025
+                GROUP BY entity_id;
+                """
+            ).fetchall()
+        }
+
+        peers: list[dict[str, object]] = []
+        stds_seen: set[str] = set()
+        for eid, std, latest_p, latest_f in entity_meta:
+            stds_seen.add(std)
+            spec = get_regime_spec(std)
+            rev, nie, comp, pcl = fy25_ratios.get(eid, (None, None, None, None))
+            peers.append(
+                {
+                    "entity_id": eid,
+                    "accounting_std": spec.accounting_std,
+                    "credit_standard": spec.credit_framework,
+                    "ingestion_mode": "SEC_EDGAR_AUTO" if std == "US_GAAP" else "IR_MANUAL_CSV",
+                    "latest_period_end": str(latest_p),
+                    "latest_filing_date": str(latest_f),
+                    "fy25_net_rev_m": round(float(rev), 1) if rev is not None else None,
+                    "efficiency_ratio": round(float(nie / rev), 4) if rev else None,
+                    "comp_ratio": round(float(comp / rev), 4) if rev else None,
+                    "credit_cost_ratio": round(float(pcl / rev), 4) if rev else None,
+                    "unscreened_periods": UNSCREENED_PERIODS.get(eid, ["ALL"]),
+                }
+            )
+
+        cross_warn = (
+            comparison_warning("US_GAAP", "IFRS")
+            if {"US_GAAP", "IFRS"}.issubset(stds_seen)
+            else None
+        )
+
+        # 2. Backtest leaderboard
+        bt_rows = con.execute(
+            """
+            WITH fcst AS (
+                SELECT entity_id, run_id, MAX(cutoff_date) AS cutoff_date, SUM(forecast_usd_m) AS fcst_ni
+                FROM forecast_runs
+                WHERE run_id IN ('FY24_ROLLING_ORIGIN', 'FY25_BLIND_BACKTEST')
+                  AND scenario = 'BASE'
+                  AND metric_id = 'NET_INC'
+                GROUP BY entity_id, run_id
+            ),
+            bench AS (
+                SELECT entity_id, run_id, SUM(benchmark_usd_m) AS naive_ni
+                FROM model_benchmarks
+                WHERE benchmark_name = 'TRAILING_4Q_NAIVE' AND metric_id = 'NET_INC'
+                GROUP BY entity_id, run_id
+            ),
+            act AS (
+                SELECT entity_id, fiscal_year, SUM(value_usd_m) AS act_ni
+                FROM v_pit_2026_10_31
+                WHERE segment = 'CONSOLIDATED' AND metric_id = 'NET_INC' AND fiscal_year IN (2024, 2025)
+                GROUP BY entity_id, fiscal_year
+            )
+            SELECT
+                f.entity_id,
+                f.run_id,
+                CASE f.run_id WHEN 'FY24_ROLLING_ORIGIN' THEN 2024 ELSE 2025 END AS fy,
+                f.cutoff_date,
+                f.fcst_ni,
+                b.naive_ni,
+                a.act_ni
+            FROM fcst f
+            JOIN bench b USING (entity_id, run_id)
+            JOIN act a ON a.entity_id = f.entity_id
+                AND a.fiscal_year = (CASE f.run_id WHEN 'FY24_ROLLING_ORIGIN' THEN 2024 ELSE 2025 END)
+            ORDER BY fy, CASE f.entity_id WHEN 'JPM' THEN 1 WHEN 'GS' THEN 2 ELSE 3 END;
+            """
+        ).fetchall()
+
+        leaderboard = []
+        for eid, run_id, fy, cutoff, fcst_ni, naive_ni, act_ni in bt_rows:
+            base_err = (fcst_ni - act_ni) / act_ni * 100.0
+            naive_err = (naive_ni - act_ni) / act_ni * 100.0
+            leaderboard.append(
+                {
+                    "entity_id": eid,
+                    "run_id": "FY25_PSEUDO_OOS" if run_id == "FY25_BLIND_BACKTEST" else run_id,
+                    "fiscal_year": int(fy),
+                    "cutoff_date": str(cutoff),
+                    "base_core_fcst_ni_m": round(float(fcst_ni), 1),
+                    "naive_persistence_ni_m": round(float(naive_ni), 1),
+                    "reported_actual_ni_m": round(float(act_ni), 1),
+                    "base_err_pct": round(float(base_err), 2),
+                    "naive_err_pct": round(float(naive_err), 2),
+                    "beat_naive": bool(abs(base_err) < abs(naive_err)),
+                }
+            )
+
+        # 3. Variance bridges (quarterly + annual)
+        vb_rows = con.execute(
+            """
+            SELECT entity_id, run_id, scenario, period_end, component, net_inc_impact_m
+            FROM variance_bridge
+            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'GS' THEN 2 ELSE 3 END, period_end, component;
+            """
+        ).fetchall()
+
+        q_grouped: dict[tuple[str, str, str, str], dict[str, object]] = {}
+        ann_grouped: dict[tuple[str, str, str], dict[str, object]] = {}
+        for eid, run_id, scen, p_end, comp, impact in vb_rows:
+            p_str = str(p_end)
+            q_key = (eid, run_id, scen, p_str)
+            if q_key not in q_grouped:
+                q_grouped[q_key] = {
+                    "entity_id": eid,
+                    "run_id": "FY25_PSEUDO_OOS" if run_id == "FY25_BLIND_BACKTEST" else run_id,
+                    "scenario": scen,
+                    "period_end": p_str,
+                    "total_bridge_m": 0.0,
+                }
+            q_grouped[q_key][comp] = round(float(impact), 1)
+            q_grouped[q_key]["total_bridge_m"] = round(
+                float(q_grouped[q_key]["total_bridge_m"]) + float(impact), 1
+            )
+
+            a_key = (eid, run_id, scen)
+            if a_key not in ann_grouped:
+                ann_grouped[a_key] = {
+                    "entity_id": eid,
+                    "run_id": "FY25_PSEUDO_OOS" if run_id == "FY25_BLIND_BACKTEST" else run_id,
+                    "scenario": scen,
+                    "period_end": "FY25",
+                    "total_bridge_m": 0.0,
+                }
+            ann_grouped[a_key][comp] = round(
+                float(ann_grouped[a_key].get(comp, 0.0)) + float(impact), 1
+            )
+            ann_grouped[a_key]["total_bridge_m"] = round(
+                float(ann_grouped[a_key]["total_bridge_m"]) + float(impact), 1
+            )
+
+        # 4. Significant items
+        sig_rows = con.execute(
+            """
+            SELECT entity_id, period_end, metric_id, item_name, amount_usd_m, filing_date, source_url
+            FROM significant_items
+            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'GS' THEN 2 ELSE 3 END, period_end, metric_id;
+            """
+        ).fetchall()
+        sig_items = [
+            {
+                "entity_id": eid,
+                "period_end": str(p_end),
+                "metric_id": mid,
+                "description": desc,
+                "amount_usd_m": round(float(amt), 1),
+                "filing_date": str(f_date),
+                "source_url": url,
+            }
+            for eid, p_end, mid, desc, amt, f_date, url in sig_rows
+        ]
+
+    outputs = {
+        "peers_summary.json": (
+            {
+                "generated_at_utc": generated_at,
+                "comparison_warning": cross_warn,
+                "excluded_peers": EXCLUDED_PEERS,
+                "peers": peers,
+            },
+            len(peers),
+        ),
+        "backtest_leaderboard.json": (
+            {
+                "generated_at_utc": generated_at,
+                "excluded_peers": EXCLUDED_PEERS,
+                "records": leaderboard,
+            },
+            len(leaderboard),
+        ),
+        "variance_bridges.json": (
+            {
+                "generated_at_utc": generated_at,
+                "excluded_peers": EXCLUDED_PEERS,
+                "annual": list(ann_grouped.values()),
+                "quarterly": list(q_grouped.values()),
+            },
+            len(q_grouped),
+        ),
+        "significant_items.json": (
+            {
+                "generated_at_utc": generated_at,
+                "excluded_peers": EXCLUDED_PEERS,
+                "items": sig_items,
+            },
+            len(sig_items),
+        ),
+    }
+
+    summary: dict[str, tuple[int, int]] = {}
+    for fname, (payload, count) in outputs.items():
+        size_b = _write_json(out_path / fname, payload)
+        summary[fname] = (size_b, count)
+    return summary
+
+
+if __name__ == "__main__":
+    stats = export_all()
+    print(f"Exported web JSON files to {WEB_DATA_DIR}:")
+    for fname, (size_b, count) in stats.items():
+        print(f"  {fname:28s}: {size_b:6d} bytes ({count} records)")
