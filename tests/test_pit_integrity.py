@@ -80,12 +80,54 @@ def test_forecast_runs_gaap_identities_and_monotonic_stress() -> None:
         assert abs((row["NET_REV"] - row["NIE"] - row["PCL"]) - row["PTI"]) <= GAAP_TOLERANCE_M, idx
         assert abs((row["PTI"] - row["TAX"]) - row["NET_INC"]) <= GAAP_TOLERANCE_M, idx
 
-    # Monotonic credit stress: PCL_BEAR >= PCL_BASE >= PCL_BULL
+    # Monotonic credit stress & no recessionary credit-loss gains: PCL_BEAR > 0 and BEAR >= BASE >= BULL
     pcl_piv = piv["PCL"].unstack("scenario")
     for idx, row in pcl_piv.iterrows():
+        assert row["BEAR"] > 0, f"Recession scenario booked credit gain at {idx}: BEAR={row['BEAR']}"
         assert row["BEAR"] >= row["BASE"] >= row["BULL"], (
             f"Inverted credit stress at {idx}: BEAR={row['BEAR']}, BASE={row['BASE']}, BULL={row['BULL']}"
         )
+
+
+def test_non_contiguous_quarter_raises(tmp_path: Path) -> None:
+    """Deleting a middle quarter (Q2'24) must raise ValueError rather than silently skipping."""
+    import shutil
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from src.model_engine import _forecast_quarters
+
+    mut_db = tmp_path / "mut.duckdb"
+    shutil.copy2(DB_PATH, mut_db)
+    with duckdb.connect(str(mut_db)) as con:
+        con.execute("DELETE FROM raw_sec_line_items WHERE entity_id='JPM' AND period_end = DATE '2024-06-30';")
+
+    with pytest.raises(ValueError, match="Non-contiguous quarters"):
+        _forecast_quarters("FY25_PSEUDO_OOS", "JPM", "2024-12-31", [(date(2025, 3, 31), 1)], db_path=mut_db)
+
+
+def test_excel_v24_isolated_from_post_2024_restatements(tmp_path: Path) -> None:
+    """A synthetic 2026-06-01 restatement of Q3'24 must not alter Excel hist24 inputs."""
+    import shutil
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from src.build_excel import _load_workbook_inputs
+
+    mut_db = tmp_path / "mut_leak.duckdb"
+    shutil.copy2(DB_PATH, mut_db)
+    with duckdb.connect(str(mut_db)) as con:
+        con.execute(
+            """
+            INSERT INTO raw_sec_line_items VALUES (
+                'JPM', 'US_GAAP', 'USD', 'NII', 'Net Interest Income', 'CONSOLIDATED',
+                DATE '2024-09-30', 2024, 3, 99999.0, '10-Q/A', DATE '2026-06-01', 'https://example.com'
+            );
+            """
+        )
+    data = _load_workbook_inputs(mut_db)
+    q3_24_v24 = data["hist24"][data["hist24"]["period_end"].astype(str).str.startswith("2024-09-30")]["NII"].iloc[0]
+    assert float(q3_24_v24) < 30000.0
 
 
 @pytest.mark.parametrize("entity_id", ENTITIES)

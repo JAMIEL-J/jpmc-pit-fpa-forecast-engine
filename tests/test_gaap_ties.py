@@ -85,23 +85,27 @@ def test_pit_2026_11_06_gaap_ties(entity_id: str) -> None:
 
 
 def test_fred_macro_series_active_and_populated() -> None:
-    """raw_fred_macro must contain only actively used series (DFF, UNRATE) with >=2 obs/qtr."""
+    """raw_fred_macro must have DFF/UNRATE with 3 obs/qtr (except Oct 2025 BLS shutdown)."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         series = {
             r[0]
             for r in con.execute("SELECT DISTINCT series_id FROM raw_fred_macro;").fetchall()
         }
-        min_q_unrate = con.execute(
+        q_counts = con.execute(
             """
-            SELECT MIN(cnt) FROM (
-                SELECT DATE_TRUNC('quarter', obs_date) AS qtr, COUNT(*) AS cnt
-                FROM raw_fred_macro
-                WHERE series_id = 'UNRATE'
-                  AND release_date = DATE '2026-11-06'
-                  AND obs_date <= DATE '2026-09-30'
-                GROUP BY 1
-            );
+            SELECT CAST(DATE_TRUNC('quarter', obs_date) AS VARCHAR) AS qtr, COUNT(*) AS cnt
+            FROM raw_fred_macro
+            WHERE series_id = 'UNRATE'
+              AND release_date = DATE '2026-11-06'
+              AND obs_date <= DATE '2026-09-30'
+            GROUP BY 1
+            ORDER BY 1;
             """
-        ).fetchone()[0]
+        ).fetchall()
     assert series == set(REQUIRED_FRED_SERIES)
-    assert min_q_unrate >= 2
+    for qtr, cnt in q_counts:
+        if qtr.startswith("2025-10-01"):
+            # BLS canceled the Oct 2025 CPS household survey during the 43-day shutdown
+            assert cnt == 2
+        else:
+            assert cnt == 3, f"Unexpected UNRATE count for {qtr}: {cnt}"

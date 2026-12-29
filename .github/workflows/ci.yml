@@ -19,7 +19,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libreoffice-calc
           pip install -r requirements.txt
-      - name: Rebuild Excel & run pytest
+      - name: Rebuild model, bridge, Excel, JSON & run pytest
         run: |
+          python src/model_engine.py
+          python src/variance_bridge.py
           python src/build_excel.py
+          python src/export_web_json.py
           pytest -v

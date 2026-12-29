@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-29T13:56:41Z",
+  "generated_at_utc": "2026-12-29T14:07:56Z",
   "excluded_peers": [
     {
       "entity_id": "BAC",
@@ -18,22 +18,22 @@
       "run_id": "FY24_ROLLING_ORIGIN",
       "fiscal_year": 2024,
       "cutoff_date": "2023-12-31",
-      "base_core_fcst_ni_m": 49145.1,
+      "base_core_fcst_ni_m": 48797.5,
       "naive_persistence_ni_m": 49120.0,
       "reported_actual_ni_m": 58471.0,
-      "base_err_pct": -15.95,
+      "base_err_pct": -16.54,
       "naive_err_pct": -15.99,
-      "beat_naive": true
+      "beat_naive": false
     },
     {
       "entity_id": "GS",
       "run_id": "FY24_ROLLING_ORIGIN",
       "fiscal_year": 2024,
       "cutoff_date": "2023-12-31",
-      "base_core_fcst_ni_m": 8820.1,
+      "base_core_fcst_ni_m": 8792.9,
       "naive_persistence_ni_m": 8631.9,
       "reported_actual_ni_m": 14276.0,
-      "base_err_pct": -38.22,
+      "base_err_pct": -38.41,
       "naive_err_pct": -39.54,
       "beat_naive": true
     },
@@ -42,10 +42,10 @@
       "run_id": "FY24_ROLLING_ORIGIN",
       "fiscal_year": 2024,
       "cutoff_date": "2023-12-31",
-      "base_core_fcst_ni_m": 10178.8,
+      "base_core_fcst_ni_m": 10147.2,
       "naive_persistence_ni_m": 9955.0,
       "reported_actual_ni_m": 13529.0,
-      "base_err_pct": -24.76,
+      "base_err_pct": -25.0,
       "naive_err_pct": -26.42,
       "beat_naive": true
     },
@@ -54,10 +54,10 @@
       "run_id": "FY25_PSEUDO_OOS",
       "fiscal_year": 2025,
       "cutoff_date": "2024-12-31",
-      "base_core_fcst_ni_m": 50363.5,
+      "base_core_fcst_ni_m": 50946.6,
       "naive_persistence_ni_m": 51185.8,
       "reported_actual_ni_m": 57048.0,
-      "base_err_pct": -11.72,
+      "base_err_pct": -10.7,
       "naive_err_pct": -10.28,
       "beat_naive": false
     },
@@ -66,10 +66,10 @@
       "run_id": "FY25_PSEUDO_OOS",
       "fiscal_year": 2025,
       "cutoff_date": "2024-12-31",
-      "base_core_fcst_ni_m": 12877.0,
+      "base_core_fcst_ni_m": 12926.1,
       "naive_persistence_ni_m": 12647.0,
       "reported_actual_ni_m": 17176.0,
-      "base_err_pct": -25.03,
+      "base_err_pct": -24.74,
       "naive_err_pct": -26.37,
       "beat_naive": true
     },
@@ -78,10 +78,10 @@
       "run_id": "FY25_PSEUDO_OOS",
       "fiscal_year": 2025,
       "cutoff_date": "2024-12-31",
-      "base_core_fcst_ni_m": 12032.4,
+      "base_core_fcst_ni_m": 12077.6,
       "naive_persistence_ni_m": 11801.8,
       "reported_actual_ni_m": 17025.0,
-      "base_err_pct": -29.32,
+      "base_err_pct": -29.06,
       "naive_err_pct": -30.68,
       "beat_naive": true
     }

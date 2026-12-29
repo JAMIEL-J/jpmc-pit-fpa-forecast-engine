@@ -2,46 +2,49 @@
 
 ## 1. Executive Summary
 
-This repository implements a point-in-time (PiT) corporate FP&A forecasting and variance engine for **JPMorgan Chase (`JPM`)**, **Goldman Sachs (`GS`)**, and **Morgan Stanley (`MS`)** (**US GAAP Peer Set**) using public **SEC EDGAR** (`10-K`/`10-Q`/`10-K/A`/`10-Q/A` XBRL Company Facts), **ALFRED** real-time macro vintages (`alfredgraph.csv`), and a **manually curated `significant_items` table** sourced from `10-Q`/`10-K`/earnings disclosures.
+This repository implements a cutoff-filtered corporate FP&A forecasting and variance prototype for **JPMorgan Chase (`JPM`)**, **Goldman Sachs (`GS`)**, and **Morgan Stanley (`MS`)** (**US GAAP Peer Set**) using public **SEC EDGAR** (`10-K`/`10-Q`/`10-K/A`/`10-Q/A` XBRL Company Facts), **ALFRED** real-time macro vintages (`alfredgraph.csv` at 4 discrete snapshots), and a **manually curated `significant_items` table** sourced from `10-Q`/`10-K`/earnings disclosures.
 
-Every forecast line in `output/JPMC_FY25_FY26_FPA_Model.xlsx` (JPM detailed workbook) is parity-verified against DuckDB `forecast_runs` within **$1.0M** via automated self-tests (`pytest`).
+JPM `FY25_PSEUDO_OOS` and `FY26_9P3_ROLLING` Excel Block 2 lines in `output/JPMC_FY25_FY26_FPA_Model.xlsx` match DuckDB `forecast_runs` within **$1.0M** when recalculated in LibreOffice.
 
 ---
 
 ## 2. 3-Bank Peer Comparison & Backtest Results (`JPM`, `GS`, `MS`)
 
-All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Persistence** baseline (repeating the trailing 4-quarter Core mean).
+All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Persistence** baseline (and `SPLY_CORE` in `model_benchmarks`).
 
 ### FY25 Actuals & FY24 / FY25 Core `BASE` vs. Naive Persistence
 
 | Entity | FY25 Actual `NET_REV` ($M) | Eff Ratio (`NIE/NET_REV`) | Comp Ratio (`NIE_COMP/NET_REV`) | Credit Cost (`PCL/NET_REV`) | FY24 `BASE` Err | FY24 Naive Err | FY25 `BASE` Err | FY25 Naive Err |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **JPM** | 182,447.0 | 52.4% | 29.9% | 7.8% | -15.9% | -16.0% | -11.7% | -10.3% |
-| **GS** | 58,283.0 | 64.4% | 32.4% | -1.9% | -38.2% | -39.5% | -25.0% | -26.4% |
-| **MS** | 70,645.0 | 68.4% | 41.4% | 0.5% | -24.8% | -26.4% | -29.3% | -30.7% |
+| **JPM** | 182,447.0 | 52.4% | 29.9% | 7.8% | -16.5% | -16.0% | -10.7% | -10.3% |
+| **GS** | 58,283.0 | 64.4% | 32.4% | -1.9%* | -38.4% | -39.5% | -24.7% | -26.4% |
+| **MS** | 70,645.0 | 68.4% | 41.4% | 0.5% | -25.0% | -26.4% | -29.1% | -30.7% |
+
+*\*`GS` FY25 Credit Cost (`-1.9%`) reflects an unscreened Q4 '25 `PCL` of `-$2,123.0M` (reserve release); in `model_engine.py`, negative `base_pcl` is floored at `$0` in `BASE`/`BULL` and stressed at `2%` of `NET_REV` in `BEAR` so a downturn never books credit-loss gains.*
 
 ### FY25 Core Scenario Range vs. Naive Persistence (`NET_INC`, $M)
 
 | Entity | FY25 `BEAR` ($M) | FY25 `BASE` ($M) | FY25 `BULL` ($M) | Naive Persistence ($M) | FY25 Reported Actual ($M) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **JPM** | 43,274.2 | 50,363.5 | 54,348.5 | 51,185.8 | 57,048.0 |
-| **GS** | 10,321.1 | 12,877.0 | 14,640.4 | 12,647.0 | 17,176.0 |
-| **MS** | 9,703.8 | 12,032.4 | 13,738.0 | 11,801.8 | 17,025.0 |
+| **JPM** | 32,349.5 | 50,946.6 | 54,348.5 | 51,185.8 | 57,048.0 |
+| **GS** | 6,619.6 | 12,926.1 | 14,640.4 | 12,647.0 | 17,176.0 |
+| **MS** | 6,553.9 | 12,077.6 | 13,738.0 | 11,801.8 | 17,025.0 |
 
-*Core-vs-Core check for JPM FY25 (stripping Q4 '25 `$2,200M` Apple Card provision from actuals, `Core Actual = $58,717.9M`):* `BASE` Forecast error is **`-14.0%`** vs. Naive **`-12.5%`**.
+*Core-vs-Core comparison for JPM FY25 (stripping Q4 '25 `$2,200M` Apple Card provision net of 21% tax, `Core Actual = $58,786.0M`):* `BASE` Forecast (`$50,946.6M`) error is **`-13.3%`** vs. Naive (`$51,185.8M`) **`-12.9%`**.
 
-### Why the Driver Model Underperformed Naive Persistence on JPM FY25
+### JPM FY25 Variance Bridge: Core Operational vs. One-Offs ($M)
 
-| Metric | FY25 Core `BASE` Fcst ($M) | FY25 Reported Actual ($M) | Actual − Forecast ($M) | Driver Diagnosis |
-| :--- | ---: | ---: | ---: | :--- |
-| `NII` | 92,399.4 | 95,443.0 | +3,043.6 | `DFF` rate-cut drag formula penalized NII; actual asset/mix resilience held NII higher |
-| `NIR` | 74,343.3 | 87,004.0 | +12,660.7 | Fixed `3%` growth on ex-Visa Core baseline missed 2025 IB & Markets rebound |
-| `NET_REV` | **166,742.7** | **182,447.0** | **+15,704.3** | Revenue miss drove the entire Net Income gap |
-| `NIE_COMP` | 51,692.4 | 54,487.0 | +2,794.6 | Actual compensation exceeded the 50/50 comp-ratio + 3% wage blend |
-| `NIE_OTHER` | 39,115.0 | 41,153.0 | +2,038.0 | Actual non-comp exceeded Core ex-FDIC/Foundation baseline + 2.5% inflation |
-| `PCL` | 11,234.6 | 14,212.0 | +2,977.4 | Includes Q4 '25 `$2,200M` Apple Card forward-purchase provision |
-| `TAX` | 14,175.3 | 15,547.0 | +1,371.7 | Higher taxable income |
-| **`NET_INC`** | **50,525.4** | **57,048.0** | **+6,522.6** | **Reconciled exactly by `variance_bridge` (`$0.0M` residual)** |
+| Bridge Component | Net Income Impact ($M) | Basis & Driver Diagnosis |
+| :--- | ---: | :--- |
+| `NII_VAR` | +2,159.0 | Core Actual `$95,443.0M` − Core `BASE` Fcst `$93,284.0M` |
+| `NIR_VAR` | +12,660.7 | Fixed `3%` growth on ex-Visa Core baseline missed 2025 IB & Markets rebound |
+| `NIE_COMP_VAR` | -2,659.0 | Actual compensation (`$54,487.0M`) − Core `BASE` Fcst (`$51,828.0M`) |
+| `NIE_OTHER_VAR` | -2,038.0 | Actual non-comp (`$41,153.0M`) − Core `BASE` Fcst (`$39,115.0M`) |
+| `PCL_VAR` | -777.4 | Ex-Apple-Card Core `PCL` (`$12,012.0M`) − Core `BASE` Fcst (`$11,234.6M`) |
+| `TAX_VAR` | -1,505.8 | Core Tax (`$16,009.0M`) − Core `BASE` Fcst (`$14,503.2M`) |
+| **Core Operational Miss** | **+7,839.4** | **Core Actual `$58,786.0M` − Core `BASE` Fcst `$50,946.6M`** |
+| `ONE_OFF_VAR` | -1,738.0 | Q4 '25 `$2,200M` Apple Card provision net of 21% tax (`-$2,200M × 0.79`) |
+| **Total Bridge** | **+6,101.4** | **Reported Actual `$57,048.0M` − Core `BASE` Fcst `$50,946.6M`** |
 
 ---
 
@@ -49,29 +52,30 @@ All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Per
 
 Two major US banks were probed against SEC EDGAR `companyfacts` and **excluded** rather than bypassing GAAP tie tests:
 
-- **`BAC` (Bank of America, CIK `0000070858`):** Excluded because Q1 2023 `PCL` (`$931.0M` reported vs. `$797.0M` standard `us-gaap` tags in `companyfacts`) uses a custom `bac:` XBRL extension tag (**`$134.0M` gap**) not exposed by SEC EDGAR `companyfacts`.
-- **`C` (Citigroup, CIK `0000831001`):** Excluded because `CIK0000831001.json` in `companyfacts` stops at `2025-12-31` (zero 2026 rows) and omits multi-tag HTM/AFS/HFS credit-loss components (**`$41M–$188M/qtr` GAAP tie gap**).
+- **`BAC` (Bank of America, CIK `0000070858`):** Excluded because Q1 2023 `PCL` (`$931.0M` reported vs. `$797.0M` standard `us-gaap` tags in `companyfacts`) uses a custom `bac:` XBRL extension tag (`$134.0M` gap) not exposed by SEC EDGAR `companyfacts`.
+- **`C` (Citigroup, CIK `0000831001`):** Excluded because `CIK0000831001.json` in `companyfacts` stops at `2025-12-31` (zero 2026 rows) and omits multi-tag HTM/AFS/HFS credit-loss components (`$41M–$188M/qtr` GAAP tie gap).
 
 ---
 
 ## 4. Architecture, Excel Parity & Governance (SR 26-2 Reference)
 
-- **ALFRED Real-Time Vintages:** `src/ingest_fred.py` pulls `alfredgraph.csv` at `vintage_date` (`2023-12-31`, `2024-12-31`, `2025-12-31`, `2026-11-06`) over complete calendar quarters (`DFF` and `UNRATE` only; no unused macro series).
+- **ALFRED Real-Time Vintages:** `src/ingest_fred.py` pulls `alfredgraph.csv` at `vintage_date` (`2023-12-31`, `2024-12-31`, `2025-12-31`, `2026-11-06`) over complete calendar quarters (`DFF` and `UNRATE` only). Note: October 2025 `UNRATE` (`2025-10-01`) was never published by BLS due to the Oct–Nov 2025 federal government shutdown, so Q4 '25 `UNRATE` averages Nov–Dec 2025 (`cnt = 2`).
 - **Excel Live-Formula Workbook (`output/JPMC_FY25_FY26_FPA_Model.xlsx`):**
-  - Blue inputs only on `02_Historical_Actuals` and `03_Drivers_Assumptions`; all calibration anchors, forecast lines, variance bridge, and `06_Checks` are **live Excel formulas** recalculated via LibreOffice (script exits non-zero if LibreOffice is unavailable unless `--allow-uncalculated` is passed).
-  - `06_Checks` enforces `ISERROR` guards, GAAP/bridge ties, Block 2 & Block 1 positive NI plausibility, valid scenario selection, and parameter bounds across all drivers (`12` checks).
-  - Automated self-tests (`pytest -v`) verify **Python-vs-Excel parity within `$1.0M`** across JPM `FY25_PSEUDO_OOS` and `FY26_9P3_ROLLING`, monotonic credit stress (`PCL_BEAR >= PCL_BASE >= PCL_BULL`), and strict `<= $0.1M` JSON bridge parity.
-- **Governance Reference (Federal Reserve SR 26-2):** Uses **SR 26-2** (April 17, 2026, superseding SR 11-7) as a conceptual governance reference—framing deterministic driver spreadsheets with transparent assumptions, naive-benchmark outcome analysis, and explicit limitations (not formal regulatory compliance).
+  - `FY25_PSEUDO_OOS` anchors reference PiT-isolated `*_V24` rows (`filing_date <= 2024-12-31`) on `02_Historical_Actuals` so post-2024 restatements cannot leak into the 2025 backtest.
+  - `06_Checks` enforces `ISERROR` guards, GAAP/bridge ties, Block 1 & Block 2 NI plausibility, valid scenario selection, and tight per-driver bounds (`12` basic formula/bound checks; partial coverage).
+  - `build_excel.py` exits non-zero if LibreOffice headless recalculation fails (unless `--allow-uncalculated` is passed).
+- **Governance Reference (Federal Reserve SR 26-2):** Uses **SR 26-2** (April 17, 2026, superseding SR 11-7) as a conceptual governance reference—not formal regulatory compliance.
 
 ---
 
 ## 5. Known Limitations & `UNSCREENED` Periods (v1)
 
-1. **Manual Significant Items Curation & `UNSCREENED` Periods:** `significant_items` are manually curated from SEC filings/earnings releases rather than auto-parsed from XBRL footnotes.
-   - **`MS` `UNSCREENED` periods:** `2022`, `2023 Q1–Q3`, `2024 Q2–Q4`, `2025`, `2026` (only Q4 '23 FDIC `$286M` + legal `$249M` and Q1 '24 FDIC `$42M` are screened).
-   - **`GS` `UNSCREENED` periods:** `2022`, `2024 Q2–Q4`, `2025`, `2026` (screened Q2–Q4 '23 GreenSky/FDIC and Q1 '24 FDIC).
-2. **US GAAP Consolidated Only:** Covers `JPM`, `GS`, and `MS` only (`MS` uses `ProfitLoss` for `NET_INC` to tie `PTI - TAX`, whereas `NetIncomeLoss` excludes ~$38M–$56M/qtr NCI). IFRS 9 banks (`HSBC`, `STAN`) are out of scope for v1.
-3. **Un-calibrated Driver Coefficients:** `nii_rate_sens_per_pp` (`0.035`) and `pcl_unrate_mult` (`0.35`) are heuristic parameters rather than balance-sheet repricing or ASC 326 vintage loss models.
+1. **Manual Significant Items Curation & `UNSCREENED` Periods:** `significant_items` are manually curated from SEC filings/earnings releases.
+   - **`MS` `UNSCREENED` periods:** `2022`, `2023 Q1–Q3`, `2024 Q2–Q4`, `2025`, `2026`.
+   - **`GS` `UNSCREENED` periods:** `2022`, `2024 Q2–Q4`, `2025`, `2026` (including Q4 '25 `PCL = -$2,123.0M`).
+   - **`JPM`:** Manually reviewed for major items (`2023–2026`); not guaranteed exhaustive.
+2. **US GAAP Consolidated Only (`JPM`, `GS`, `MS`):** `MS` uses `ProfitLoss` for `NET_INC` to tie `PTI - TAX` (`NetIncomeLoss` excludes ~$38M–$56M/qtr NCI). IFRS 9 (`HSBC`, `STAN`) templates in `data/ifrs/` currently hold 0 data rows.
+3. **Un-calibrated Driver Coefficients:** `nii_rate_sens_per_pp` (`0.035` in `BULL`/`BEAR`, `0.0` in `BASE`) and `pcl_unrate_mult` (`0.35`) are heuristic parameters rather than balance-sheet repricing or ASC 326 vintage loss models.
 
 ---
 
@@ -84,5 +88,6 @@ python src/ingest_sec.py --entity ALL
 python src/model_engine.py
 python src/variance_bridge.py
 python src/build_excel.py
+python src/export_web_json.py
 pytest -v
 ```

@@ -1,4 +1,4 @@
-"""Additive Net Income variance bridge for FY25 Pseudo-OOS Backtest (JPM, GS, MS)."""
+"""Additive Net Income variance bridge splitting Core operational vs. One-Offs (JPM, GS, MS)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection, init_db
+from src.model_engine import _load_pit_core_actuals
 
 ENTITIES = ("JPM", "GS", "MS")
 
@@ -48,7 +49,7 @@ def build_variance_bridge(
     scenario: str = "BASE",
     db_path: Path | str = DB_PATH,
 ) -> pd.DataFrame:
-    """Compute quarterly additive variance bridge for one entity and upsert."""
+    """Compute quarterly additive bridge: Core Forecast -> Core Actual + ONE_OFF_VAR -> Reported."""
     init_db(db_path)
     _ensure_bridge_table(db_path)
 
@@ -62,7 +63,7 @@ def build_variance_bridge(
             [run_id, entity_id, scenario],
         ).df()
 
-        act_df = con.execute(
+        rep_df = con.execute(
             """
             SELECT period_end, metric_id, value_usd_m AS actual_usd_m
             FROM v_pit_2026_11_06
@@ -73,32 +74,52 @@ def build_variance_bridge(
             [entity_id],
         ).df()
 
+    core_all = _load_pit_core_actuals("2026-11-06", db_path, entity_id=entity_id)
+    core_25 = core_all[core_all["fiscal_year"] == 2025].set_index("period_end")
+
     fcst_piv = fcst_df.pivot(
         index="period_end", columns="metric_id", values="forecast_usd_m"
     )
-    act_piv = act_df.pivot(
+    rep_piv = rep_df.pivot(
         index="period_end", columns="metric_id", values="actual_usd_m"
     )
-    act_piv["NIE_OTHER"] = act_piv["NIE"] - act_piv["NIE_COMP"]
 
     rows: list[dict[str, object]] = []
     for period_end in sorted(fcst_piv.index):
+        p_str = str(period_end)[:10]
+        # Core operational bridge: Core Actual - Core Forecast
         for comp_name, metric_id, sign in BRIDGE_COMPONENTS:
             f_val = float(fcst_piv.loc[period_end, metric_id])
-            a_val = float(act_piv.loc[period_end, metric_id])
-            impact = sign * (a_val - f_val)
+            c_val = float(core_25.loc[period_end, metric_id])
+            impact = sign * (c_val - f_val)
             rows.append(
                 {
                     "run_id": run_id,
                     "entity_id": entity_id,
                     "scenario": scenario,
-                    "period_end": str(period_end)[:10],
+                    "period_end": p_str,
                     "component": comp_name,
                     "forecast_usd_m": round(f_val, 4),
-                    "actual_usd_m": round(a_val, 4),
+                    "actual_usd_m": round(c_val, 4),
                     "net_inc_impact_m": round(impact, 4),
                 }
             )
+
+        # Explicit one-off bridge: Reported Net Income - Core Net Income
+        core_ni = float(core_25.loc[period_end, "NET_INC"])
+        rep_ni = float(rep_piv.loc[period_end, "NET_INC"])
+        rows.append(
+            {
+                "run_id": run_id,
+                "entity_id": entity_id,
+                "scenario": scenario,
+                "period_end": p_str,
+                "component": "ONE_OFF_VAR",
+                "forecast_usd_m": round(core_ni, 4),
+                "actual_usd_m": round(rep_ni, 4),
+                "net_inc_impact_m": round(rep_ni - core_ni, 4),
+            }
+        )
 
     bridge_df = pd.DataFrame(rows)
     with get_connection(db_path) as con:

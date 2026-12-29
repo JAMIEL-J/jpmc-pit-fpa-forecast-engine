@@ -15,8 +15,8 @@
 Build an auditable, point-in-time (PiT) corporate FP&A forecasting and variance engine for **JPMorgan Chase & Co. (NYSE: JPM)** using only publicly filed SEC EDGAR and Federal Reserve (FRED) data, with a bank-agnostic schema ready to extend to HSBC (`20-F` / IR PDFs) and Standard Chartered (UK/HK reports).
 
 The project proves two core FP&A capabilities without relying on black-box ML extrapolation:
-1. **FY25 Blind Out-of-Sample Backtest (Calibration Proof):** Lock all inputs strictly to data filed on or before **December 31, 2024** (plus January 2025 full-year guidance), forecast Q1–Q4 FY25 bottom-up, and decompose every dollar of miss against actual reported FY25 results using a **Rate / Volume / Mix** variance bridge.
-2. **FY26 9+3 Rolling Forecast (Live FP&A Execution):** Lock **Q1–Q3 FY26 reported actuals** (9M FY26), forecast **Q4 FY26 only**, and produce a full-year **Base / Bull / Bear** range for Net Income, Efficiency Ratio, PPNR, and ROTCE—ready to be reconciled against actuals upon Q4 FY26 earnings release.
+1. **FY25 Pseudo-Out-of-Sample Backtest (Calibration Proof):** Lock all inputs strictly to data filed on or before **December 31, 2024**, forecast Q1–Q4 FY25 bottom-up, and decompose every dollar of miss against actual reported FY25 results (`Core Forecast -> Core Actual + One-Offs`).
+2. **FY26 9+3 Rolling Forecast (Live FP&A Execution):** Lock **Q1–Q3 FY26 reported actuals** (9M FY26, cutoff **November 6, 2026**), forecast **Q4 FY26 only**, and produce a full-year **Base / Bull / Bear** range for Net Revenue, PPNR, and Net Income.
 
 **Out of Scope (v1):**
 - Interactive web/Streamlit UI (Excel is the engine of record for FP&A stakeholders).
@@ -39,7 +39,7 @@ SEC EDGAR (10-K, 10-Q, 8-K Supplements) + FRED Macro API
         [2] bank_fpa.duckdb (Multi-Bank-Ready Single Source of Truth)
             ├── raw_sec_line_items
             ├── raw_fred_macro
-            ├── pit_snapshots (cutoff views: 2024-12-31, 2026-10-31)
+            ├── pit_snapshots (cutoff views: 2024-12-31, 2026-11-06)
             └── forecast_runs & variance_bridge
                         │
                         ▼
@@ -74,7 +74,7 @@ CREATE TABLE raw_sec_line_items (
 );
 
 CREATE TABLE raw_fred_macro (
-    series_id       VARCHAR NOT NULL,   -- e.g., 'DFF', 'DGS10', 'UNRATE', 'CPIAUCSL'
+    series_id       VARCHAR NOT NULL,   -- e.g., 'DFF', 'UNRATE'
     obs_date        DATE NOT NULL,
     release_date    DATE NOT NULL,      -- Vintage/release date for strict PiT
     value           DOUBLE NOT NULL,
@@ -82,7 +82,7 @@ CREATE TABLE raw_fred_macro (
 );
 
 CREATE TABLE forecast_runs (
-    run_id          VARCHAR NOT NULL,   -- e.g., 'JPM_FY25_BLIND_BACKTEST', 'JPM_FY26_9P3_BASE'
+    run_id          VARCHAR NOT NULL,   -- e.g., 'FY25_PSEUDO_OOS', 'FY26_9P3_ROLLING'
     entity_id       VARCHAR NOT NULL DEFAULT 'JPM',
     cutoff_date     DATE NOT NULL,      -- Max allowed filing_date / release_date
     scenario        VARCHAR NOT NULL,   -- 'BASE', 'BULL', 'BEAR'
@@ -121,7 +121,7 @@ To ensure strict alignment with banking norms and core security compliance, this
 | :--- | :--- | :--- |
 | **Data Privacy & PII** | GLBA, GDPR, Bank Data Classification | **Public data only.** Zero customer PII, zero account numbers, zero employee-level payroll records, zero internal/scraped login data. All inputs come from public SEC EDGAR & FRED endpoints. |
 | **Market Integrity & MNPI** | SEC Reg FD / Insider Trading Policies | **Zero MNPI.** Only publicly filed `10-K`/`10-Q`/`8-K` and public press releases are ingested. Every row carries a verifiable `source_url` and `filing_date`. |
-| **Model Risk Management (MRM)** | **Federal Reserve SR 11-7** | Implements core SR 11-7 pillars: (1) **Conceptual soundness** (driver-based formulas, not blind ML), (2) **Independent verification** (`pytest` suite checking subtotals & identities), (3) **Outcome analysis** (FY25 blind backtest vs. actuals), and (4) **Limitations disclosure** (explicitly stating CECL/legal shock blind spots in the memo). |
+| **Model Risk Reference** | **Federal Reserve SR 26-2** (April 17, 2026) | Conceptual governance reference (not formal regulatory compliance): transparent driver formulas, automated `pytest` tie/parity checks, pseudo-OOS outcome analysis, and explicit v1 limitations. |
 | **Accounting & Regulatory Integrity** | **US GAAP**, **ASC 326 (CECL)**, **Basel III / CET1** | Maintains strict banking accounting identity: `Net Revenue = NII + NIR`; `PPNR = Net Revenue - NIE`; `Pre-Tax Income = PPNR - PCL`. Reserves and CET1/ROTCE terminology follow SEC filing definitions (no conflating cash flow with GAAP accrual income). |
 | **Code & Artifact Security** | OWASP / Reproducible Analytics | **Zero hardcoded credentials or API keys** (FRED key read strictly via `.env` / environment variables, `.gitignore` enforced). **No Excel macros (`.xlsm`) or executable VBA**—pure `.xlsx` formulas only, preventing macro-security blockers in bank email/laptop environments. |
 
@@ -142,7 +142,7 @@ Strictly `.xlsx` (macro-free), color-coded per Wall Street / FP&A convention (**
 ## 7. Automated Testing & Acceptance Criteria (`pytest`)
 
 The project is complete only when all checks pass:
-- `test_pit_integrity`: Asserts zero rows used in `JPM_FY25_BLIND_BACKTEST` have `filing_date > '2024-12-31'` (or `release_date > '2024-12-31'`), except explicitly tagged Jan 2025 full-year guidance inputs.
+- `test_pit_integrity`: Asserts zero rows used in `FY25_PSEUDO_OOS` have `filing_date > '2024-12-31'` (or `release_date > '2024-12-31'`).
 - `test_gaap_ties`: Asserts modeled historical `NII + NIR == Reported Net Revenue` and `PPNR - PCL == Pre-Tax Income` within `$1M` rounding tolerance.
 - `test_excel_zero_errors`: Loads LibreOffice-recalculated `JPMC_FY25_FY26_FPA_Model.xlsx` via `openpyxl(..., data_only=True)` and asserts zero error tokens (`#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, `#N/A`).
 - `test_no_secrets`: Verifies `.gitignore` excludes `.env`, raw temp dumps, and no API keys exist in committed source files.

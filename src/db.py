@@ -8,7 +8,6 @@ DB_PATH = PROJECT_ROOT / "output" / "jpmc_fpa.duckdb"
 
 PIT_CUTOFFS = (
     ("v_pit_2024_12_31", "2024-12-31"),
-    ("v_pit_2026_10_31", "2026-10-31"),
     ("v_pit_2026_11_06", "2026-11-06"),
 )
 
@@ -152,6 +151,7 @@ def init_db(db_path: Path | str = DB_PATH) -> Path:
     path = Path(db_path)
     with get_connection(path) as con:
         _create_tables(con)
+        con.execute("DROP VIEW IF EXISTS v_pit_2026_10_31;")
         for view_name, cutoff_date in PIT_CUTOFFS:
             _create_pit_view(con, view_name, cutoff_date)
     return path

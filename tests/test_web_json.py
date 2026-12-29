@@ -54,7 +54,7 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
             con.execute(
                 """
                 SELECT entity_id, SUM(value_usd_m)
-                FROM v_pit_2026_10_31
+                FROM v_pit_2026_11_06
                 WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025 AND metric_id = 'NET_REV'
                 GROUP BY entity_id;
                 """
@@ -64,7 +64,7 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
             con.execute(
                 """
                 SELECT entity_id, SUM(value_usd_m)
-                FROM v_pit_2026_10_31
+                FROM v_pit_2026_11_06
                 WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025 AND metric_id = 'NET_INC'
                 GROUP BY entity_id;
                 """
@@ -106,7 +106,24 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
     for ann in vb_data["annual"]:
         eid = ann["entity_id"]
         expected_tot = 0.0
-        for comp in ("NII_VAR", "NIR_VAR", "NIE_COMP_VAR", "NIE_OTHER_VAR", "PCL_VAR", "TAX_VAR"):
+        for comp in ("NII_VAR", "NIR_VAR", "NIE_COMP_VAR", "NIE_OTHER_VAR", "PCL_VAR", "TAX_VAR", "ONE_OFF_VAR"):
             assert abs(ann[comp] - db_bridge[(eid, comp)]) <= 0.1, f"{eid} {comp} drift"
             expected_tot += db_bridge[(eid, comp)]
         assert abs(ann["total_bridge_m"] - expected_tot) <= 0.1, f"{eid} total_bridge_m drift"
+
+
+def test_readme_matches_duckdb_numbers() -> None:
+    """README.md summary figures must match DuckDB forecast_runs within $0.1M."""
+    readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        rows = con.execute(
+            """
+            SELECT entity_id, SUM(forecast_usd_m)
+            FROM forecast_runs
+            WHERE run_id = 'FY25_PSEUDO_OOS' AND scenario = 'BASE' AND metric_id = 'NET_INC'
+            GROUP BY entity_id;
+            """
+        ).fetchall()
+    for eid, val in rows:
+        expected_str = f"{val:,.1f}"
+        assert expected_str in readme_text, f"README.md missing or stale {eid} FY25 BASE NI: {expected_str}"

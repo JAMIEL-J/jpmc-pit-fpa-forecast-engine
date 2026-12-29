@@ -37,7 +37,7 @@ SCENARIOS: dict[str, ScenarioConfig] = {
     "BASE": ScenarioConfig(
         name="BASE",
         deposit_beta=0.45,
-        nii_rate_sens_per_pp=0.035,
+        nii_rate_sens_per_pp=0.000,
         rate_shift_pp=0.00,
         nir_growth=1.03,
         wage_inflation=1.03,
@@ -58,11 +58,11 @@ SCENARIOS: dict[str, ScenarioConfig] = {
         name="BEAR",
         deposit_beta=0.25,
         nii_rate_sens_per_pp=0.035,
-        rate_shift_pp=-0.75,
-        nir_growth=0.95,
-        wage_inflation=1.02,
-        other_exp_inflation=1.015,
-        unrate_shift_pp=0.80,
+        rate_shift_pp=-1.50,
+        nir_growth=0.85,
+        wage_inflation=1.01,
+        other_exp_inflation=1.02,
+        unrate_shift_pp=2.50,
     ),
 }
 
@@ -214,12 +214,16 @@ def _forecast_quarters(
     trailing_4q = actuals.tail(4)
     if len(trailing_4q) != 4 or trailing_4q.isna().any().any():
         raise ValueError(f"[{entity_id}] Invalid trailing_4q window for {run_id} @ {cutoff_date}")
+    day_gaps = pd.to_datetime(actuals["period_end"]).diff().dt.days.dropna()
+    if not ((day_gaps >= 85) & (day_gaps <= 95)).all():
+        raise ValueError(f"[{entity_id}] Non-contiguous quarters detected <= {cutoff_date}")
 
     base_nii = float(trailing_4q["NII"].mean())
     base_nir = float(trailing_4q["NIR"].mean())
     base_nie_comp = float(trailing_4q["NIE_COMP"].mean())
     base_nie_other = float(trailing_4q["NIE_OTHER"].mean())
     base_pcl = float(trailing_4q["PCL"].mean())
+    base_net_rev = base_nii + base_nir
     comp_ratio = float(trailing_4q["NIE_COMP"].sum() / trailing_4q["NET_REV"].sum())
     pti_sum = float(trailing_4q["PTI"].sum())
     raw_tax_rate = float(trailing_4q["TAX"].sum() / pti_sum) if pti_sum > 0 else STATUTORY_TAX_RATE
@@ -249,8 +253,11 @@ def _forecast_quarters(
             nie = nie_comp + nie_other
 
             ppnr = net_rev - nie
-            # Using abs(base_pcl) preserves monotonic stress (BEAR >= BASE >= BULL) when base_pcl < 0
-            pcl = base_pcl + abs(base_pcl) * (pcl_mult - 1.0)
+            # Never project a negative PCL (reserve release) as recurring or recessionary gain
+            if base_pcl > 0:
+                pcl = base_pcl * pcl_mult
+            else:
+                pcl = 0.02 * base_net_rev if scenario.name == "BEAR" else 0.0
             pti = ppnr - pcl
             tax = pti * eff_tax_rate
             net_inc = pti - tax
@@ -283,7 +290,8 @@ def _forecast_quarters(
 
     bench_rows: list[dict[str, object]] = []
     naive_vals = {m: float(trailing_4q[m].mean()) for m in FORECAST_METRICS}
-    for target_period, _fq in target_quarters:
+    for target_period, fq in target_quarters:
+        sply_q = trailing_4q[trailing_4q["fiscal_quarter"] == fq]
         for metric_id in FORECAST_METRICS:
             bench_rows.append(
                 {
@@ -295,6 +303,17 @@ def _forecast_quarters(
                     "benchmark_usd_m": round(naive_vals[metric_id], 4),
                 }
             )
+            if not sply_q.empty:
+                bench_rows.append(
+                    {
+                        "run_id": run_id,
+                        "entity_id": entity_id,
+                        "benchmark_name": "SPLY_CORE",
+                        "target_period": target_period.isoformat(),
+                        "metric_id": metric_id,
+                        "benchmark_usd_m": round(float(sply_q[metric_id].iloc[0]), 4),
+                    }
+                )
 
     return fcst_rows, bench_rows
 
@@ -403,6 +422,7 @@ if __name__ == "__main__":
                 FROM model_benchmarks
                 WHERE run_id = 'FY25_PSEUDO_OOS'
                   AND entity_id = ?
+                  AND benchmark_name = 'TRAILING_4Q_NAIVE'
                   AND metric_id = 'NET_INC';
                 """,
                 [entity_id],
