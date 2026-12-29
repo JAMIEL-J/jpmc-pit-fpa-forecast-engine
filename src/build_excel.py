@@ -320,6 +320,8 @@ def _build_historical_tab(
         ("CORE_PTI_V24", "Core PTI (2024-12-31 PiT)", "v24_pti", FMT_CCY),
         ("CORE_TAX_V24", "Core Tax (2024-12-31 PiT)", "v24_tax", FMT_CCY),
         ("CORE_NET_INC_V24", "Core Net Income (2024-12-31 PiT)", "v24_ni", FMT_CCY),
+        ("REP_PTI_V24", "Reported PTI (2024-12-31 PiT)", "v24_rep_pti", FMT_CCY),
+        ("REP_TAX_V24", "Reported Tax (2024-12-31 PiT)", "v24_rep_tax", FMT_CCY),
     ]
 
     metric_row: dict[str, int] = {
@@ -383,10 +385,15 @@ def _build_historical_tab(
             elif kind.startswith("v24_"):
                 h24 = hist24_by_p.get(p_str)
                 if h24 is None:
-                    cell.value = 0.0
-                    cell.font = FONT_INPUT
+                    cell.value = None
                 elif kind in ("v24_NII", "v24_NIE_COMP"):
                     cell.value = float(getattr(h24, kind[4:]))
+                    cell.font = FONT_INPUT
+                elif kind == "v24_rep_pti":
+                    cell.value = float(h24.PTI)
+                    cell.font = FONT_INPUT
+                elif kind == "v24_rep_tax":
+                    cell.value = float(h24.TAX)
                     cell.font = FONT_INPUT
                 elif kind in ("v24_NIR", "v24_NIE", "v24_PCL"):
                     m_name = kind[4:]
@@ -405,9 +412,7 @@ def _build_historical_tab(
                     cell.value = f"={cl}{metric_row['CORE_PPNR_V24']}-{cl}{metric_row['CORE_PCL_V24']}"
                     cell.font = FONT_FORMULA
                 elif kind == "v24_tax":
-                    rep_pti24 = float(h24.PTI)
-                    rep_tax24 = float(h24.TAX)
-                    cell.value = f"={rep_tax24}-({rep_pti24}-{cl}{metric_row['CORE_PTI_V24']})*0.21"
+                    cell.value = f"={cl}{metric_row['REP_TAX_V24']}-({cl}{metric_row['REP_PTI_V24']}-{cl}{metric_row['CORE_PTI_V24']})*0.21"
                     cell.font = FONT_FORMULA
                 elif kind == "v24_ni":
                     cell.value = f"={cl}{metric_row['CORE_PTI_V24']}-{cl}{metric_row['CORE_TAX_V24']}"
@@ -427,7 +432,7 @@ def _build_historical_tab(
             cell.number_format = num_fmt
             cell.border = BORDER_TOTAL if bold else BORDER_DATA
 
-        for a_i, (_ann_label, idxs) in enumerate(annual_groups):
+        for a_i, (ann_label, idxs) in enumerate(annual_groups):
             c = 3 + len(quarters) + a_i
             cl = get_column_letter(c)
             c1, c2 = q_col_letters[idxs[0]], q_col_letters[idxs[-1]]
@@ -437,37 +442,10 @@ def _build_historical_tab(
             elif kind.startswith("macro24_") or kind.startswith("macro26_"):
                 cell.value = f"=AVERAGE({c1}{r}:{c2}{r})"
             elif kind.startswith("v24_"):
-                h24 = hist24_by_p.get(p_str)
-                if h24 is None:
-                    cell.value = 0.0
-                    cell.font = FONT_INPUT
-                elif kind in ("v24_NII", "v24_NIE_COMP"):
-                    cell.value = float(getattr(h24, kind[4:]))
-                    cell.font = FONT_INPUT
-                elif kind in ("v24_NIR", "v24_NIE", "v24_PCL"):
-                    m_name = kind[4:]
-                    cell.value = float(getattr(h24, m_name)) - sig24_map.get((p_str, m_name), 0.0)
-                    cell.font = FONT_INPUT
-                elif kind == "v24_rev":
-                    cell.value = f"={cl}{metric_row['CORE_NII_V24']}+{cl}{metric_row['CORE_NIR_V24']}"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_nie_oth":
-                    cell.value = f"={cl}{metric_row['CORE_NIE_V24']}-{cl}{metric_row['CORE_NIE_COMP_V24']}"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_ppnr":
-                    cell.value = f"={cl}{metric_row['CORE_NET_REV_V24']}-{cl}{metric_row['CORE_NIE_V24']}"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_pti":
-                    cell.value = f"={cl}{metric_row['CORE_PPNR_V24']}-{cl}{metric_row['CORE_PCL_V24']}"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_tax":
-                    rep_pti24 = float(h24.PTI)
-                    rep_tax24 = float(h24.TAX)
-                    cell.value = f"={rep_tax24}-({rep_pti24}-{cl}{metric_row['CORE_PTI_V24']})*0.21"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_ni":
-                    cell.value = f"={cl}{metric_row['CORE_PTI_V24']}-{cl}{metric_row['CORE_TAX_V24']}"
-                    cell.font = FONT_FORMULA
+                if ann_label in ("FY22", "FY23"):
+                    cell.value = f"=SUM({c1}{r}:{c2}{r})"
+                else:
+                    cell.value = None
             else:
                 cell.value = f"=SUM({c1}{r}:{c2}{r})"
             cell.font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
@@ -536,6 +514,7 @@ def _build_drivers_tab(
         ("Comp Blend Weight (Revenue-Linked)", 0.50, FMT_PCT, "50% revenue-linked comp / 50% wage-inflated base", "COMP_BLEND"),
         ("Effective Tax Rate Floor", 0.18, FMT_PCT, "Minimum effective tax rate", "TAX_FLOOR"),
         ("Effective Tax Rate Cap", 0.25, FMT_PCT, "Maximum effective tax rate", "TAX_CAP"),
+        ("Negative-PCL BEAR Stress Rate", 0.02, FMT_PCT, "BEAR PCL % of Net Rev when trailing PCL <= 0", "NEG_PCL_RATE"),
     ]
     for i, (label, val, fmt, note, key) in enumerate(constants):
         r = 15 + i
@@ -662,7 +641,7 @@ def _write_forecast_column(
     unrate_d = refs[f"UNRATE_DELTA_{run_suffix}"]
     nir_w = refs[f"NIR_W{q_num}_{run_suffix}"]
 
-    _set("NII", f"={base_nii}*(1+{sens}*({dff_delta}+{rshift})*(1-{beta}))")
+    _set("NII", f"={base_nii}*(1+{sens}*({rshift})*(1-{beta}))")
     _set("NIR", f"={base_nir}*{nir_w}*{nir_g}")
     _set("NET_REV", f"={cl}{row_map['NII']}+{cl}{row_map['NIR']}", bold=True)
     _set("NIE_COMP", f"={refs['COMP_BLEND']}*({cl}{row_map['NET_REV']}*{comp_ratio})+(1-{refs['COMP_BLEND']})*({base_comp}*{wage_i})")
@@ -670,7 +649,7 @@ def _write_forecast_column(
     _set("NIE", f"={cl}{row_map['NIE_COMP']}+{cl}{row_map['NIE_OTHER']}", bold=True)
     _set("PPNR", f"={cl}{row_map['NET_REV']}-{cl}{row_map['NIE']}", bold=True)
     scen_ref = refs["ACTIVE_SCEN"] if scen_suffix == "ACTIVE" else f'"{scen_suffix}"'
-    _set("PCL", f"=IF({base_pcl}>0,{base_pcl}*MAX({refs['PCL_FLOOR']},1+{refs['PCL_MULT']}*({unrate_d}+{ushift})),IF({scen_ref}=\"BEAR\",0.02*({base_nii}+{base_nir}),0))")
+    _set("PCL", f"=IF({base_pcl}>0,{base_pcl}*MAX({refs['PCL_FLOOR']},1+{refs['PCL_MULT']}*({unrate_d}+{ushift})),IF({scen_ref}=\"BEAR\",{refs['NEG_PCL_RATE']}*({base_nii}+{base_nir}),0))")
     _set("PTI", f"={cl}{row_map['PPNR']}-{cl}{row_map['PCL']}", bold=True)
     _set("TAX", f"={cl}{row_map['PTI']}*MIN({refs['TAX_CAP']},MAX({refs['TAX_FLOOR']},{tax_raw}))")
     _set("NET_INC", f"={cl}{row_map['PTI']}-{cl}{row_map['TAX']}", bold=True)
@@ -861,7 +840,7 @@ def _build_variance_bridge_tab(
             row_tracker[f"{key_prefix}_{mid}"] = r
             ws.cell(row=r, column=1, value=f"{key_prefix}_{mid}").font = FONT_FORMULA
             ws.cell(row=r, column=2, value=mid).font = FONT_FORMULA_BOLD if mid == "NET_INC" else FONT_FORMULA
-            src_r = fcst_map[f"{row_prefix}{mid}"] if sheet == "04_Model_Forecast" else hist_map[f"ROW_{mid}"]
+            src_r = fcst_map[f"{row_prefix}{mid}"] if sheet == "04_Model_Forecast" else hist_map[f"{row_prefix}{mid}"]
             for i, src_c in enumerate(cols):
                 c = ws.cell(row=r, column=3 + i, value=f"='{sheet}'!{src_c}{src_r}")
                 c.font = FONT_LINK_BOLD if mid == "NET_INC" else FONT_LINK
@@ -876,17 +855,31 @@ def _build_variance_bridge_tab(
         return r + 1
 
     r = _populate_block(5, "A. FY25 Core Forecast (BASE)", "04_Model_Forecast", fcst_cols, "B2_ROW_", "FCST")
-    r = _populate_block(r, "B. FY25 Reported Actuals", "02_Historical_Actuals", act_cols, "ROW_", "ACT")
+    r = _populate_block(r, "B. FY25 Core Actuals (ex One-Offs)", "02_Historical_Actuals", act_cols, "ROW_CORE_", "ACT")
 
-    ws.cell(row=r, column=2, value="C. Additive Net Income Variance Bridge (Actual - Forecast)").font = FONT_SECTION
+    rep_ni_r = r
+    row_tracker["ACT_REP_NET_INC"] = rep_ni_r
+    ws.cell(row=rep_ni_r, column=1, value="ACT_REP_NET_INC").font = FONT_FORMULA
+    ws.cell(row=rep_ni_r, column=2, value="Reported Net Income (SEC)").font = FONT_FORMULA_BOLD
+    for i, src_c in enumerate(act_cols):
+        c = ws.cell(row=rep_ni_r, column=3 + i, value=f"='02_Historical_Actuals'!{src_c}{hist_map['ROW_NET_INC']}")
+        c.font = FONT_LINK_BOLD
+        c.number_format = FMT_CCY
+    tot_rep = ws.cell(row=rep_ni_r, column=7, value=f"=SUM(C{rep_ni_r}:F{rep_ni_r})")
+    tot_rep.font = FONT_FORMULA_BOLD
+    tot_rep.number_format = FMT_CCY
+    tot_rep.fill = FILL_TOTAL
+    r += 2
+
+    ws.cell(row=r, column=2, value="C. Additive Net Income Variance Bridge (Core + One-Offs)").font = FONT_SECTION
     r += 1
     bridge_defs = [
         ("NII_VAR", "Net Interest Income Variance (+)", "NII", 1),
         ("NIR_VAR", "Noninterest Revenue Variance (+)", "NIR", 1),
         ("NIE_COMP_VAR", "Compensation Expense Impact (-)", "NIE_COMP", -1),
         ("NIE_OTHER_VAR", "Other Expense Impact (-)", "NIE_OTHER", -1),
-        ("PCL_VAR", "Credit Provision Impact (-)", "PCL", -1),
-        ("TAX_VAR", "Income Tax Impact (-)", "TAX", -1),
+        ("PCL_VAR", "Core Credit Provision Impact (-)", "PCL", -1),
+        ("TAX_VAR", "Core Income Tax Impact (-)", "TAX", -1),
     ]
     first_bridge_r = r
     for code, label, mid, sign in bridge_defs:
@@ -906,11 +899,27 @@ def _build_variance_bridge_tab(
         tot.fill = FILL_TOTAL
         tot.border = BORDER_DATA
         r += 1
-    last_bridge_r = r - 1
+
+    row_tracker["ONE_OFF_VAR"] = r
+    ws.cell(row=r, column=1, value="ONE_OFF_VAR").font = FONT_FORMULA
+    ws.cell(row=r, column=2, value="Disclosed One-Offs (Net of 21% Tax)").font = FONT_FORMULA
+    for c_idx in range(3, 7):
+        cl = get_column_letter(c_idx)
+        cell = ws.cell(row=r, column=c_idx, value=f"={cl}{rep_ni_r}-{cl}{row_tracker['ACT_NET_INC']}")
+        cell.font = FONT_FORMULA
+        cell.number_format = FMT_CCY
+        cell.border = BORDER_DATA
+    tot_oo = ws.cell(row=r, column=7, value=f"=SUM(C{r}:F{r})")
+    tot_oo.font = FONT_FORMULA
+    tot_oo.number_format = FMT_CCY
+    tot_oo.fill = FILL_TOTAL
+    tot_oo.border = BORDER_DATA
+    last_bridge_r = r
+    r += 1
 
     for code, label, kind in [
         ("TOTAL_BRIDGE", "Total Explained Net Income Variance", "SUM"),
-        ("NI_MISS", "Actual - Forecast Net Income", "MISS"),
+        ("NI_MISS", "Reported Actual - Core Forecast Net Income", "MISS"),
         ("BRIDGE_DIFF", "Reconciliation Check (Must = 0.0)", "DIFF"),
     ]:
         row_tracker[code] = r
@@ -922,39 +931,7 @@ def _build_variance_bridge_tab(
             if kind == "SUM":
                 cell.value = f"=SUM({cl}{first_bridge_r}:{cl}{last_bridge_r})"
             elif kind == "MISS":
-                cell.value = f"={cl}{row_tracker['ACT_NET_INC']}-{cl}{row_tracker['FCST_NET_INC']}"
-            elif kind.startswith("v24_"):
-                h24 = hist24_by_p.get(p_str)
-                if h24 is None:
-                    cell.value = 0.0
-                    cell.font = FONT_INPUT
-                elif kind in ("v24_NII", "v24_NIE_COMP"):
-                    cell.value = float(getattr(h24, kind[4:]))
-                    cell.font = FONT_INPUT
-                elif kind in ("v24_NIR", "v24_NIE", "v24_PCL"):
-                    m_name = kind[4:]
-                    cell.value = float(getattr(h24, m_name)) - sig24_map.get((p_str, m_name), 0.0)
-                    cell.font = FONT_INPUT
-                elif kind == "v24_rev":
-                    cell.value = f"={cl}{metric_row['CORE_NII_V24']}+{cl}{metric_row['CORE_NIR_V24']}"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_nie_oth":
-                    cell.value = f"={cl}{metric_row['CORE_NIE_V24']}-{cl}{metric_row['CORE_NIE_COMP_V24']}"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_ppnr":
-                    cell.value = f"={cl}{metric_row['CORE_NET_REV_V24']}-{cl}{metric_row['CORE_NIE_V24']}"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_pti":
-                    cell.value = f"={cl}{metric_row['CORE_PPNR_V24']}-{cl}{metric_row['CORE_PCL_V24']}"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_tax":
-                    rep_pti24 = float(h24.PTI)
-                    rep_tax24 = float(h24.TAX)
-                    cell.value = f"={rep_tax24}-({rep_pti24}-{cl}{metric_row['CORE_PTI_V24']})*0.21"
-                    cell.font = FONT_FORMULA
-                elif kind == "v24_ni":
-                    cell.value = f"={cl}{metric_row['CORE_PTI_V24']}-{cl}{metric_row['CORE_TAX_V24']}"
-                    cell.font = FONT_FORMULA
+                cell.value = f"={cl}{rep_ni_r}-{cl}{row_tracker['FCST_NET_INC']}"
             else:
                 cell.value = f"={cl}{row_tracker['TOTAL_BRIDGE']}-{cl}{row_tracker['NI_MISS']}"
             cell.font = FONT_FORMULA_BOLD
@@ -1073,8 +1050,9 @@ def _build_exec_summary_tab(
         ("NIR_VAR", "NIR Variance"),
         ("NIE_COMP_VAR", "Comp Expense Impact"),
         ("NIE_OTHER_VAR", "Other Expense Impact"),
-        ("PCL_VAR", "PCL Impact"),
-        ("TAX_VAR", "Tax Impact"),
+        ("PCL_VAR", "Core PCL Impact"),
+        ("TAX_VAR", "Core Tax Impact"),
+        ("ONE_OFF_VAR", "One-Offs (Net of 21% Tax)"),
         ("TOTAL_BRIDGE", "Total Variance"),
     ]):
         r = 30 + idx
@@ -1090,8 +1068,8 @@ def _build_exec_summary_tab(
     chart.title = "FY25 Net Income Variance Bridge ($M)"
     chart.y_axis.title = "$ Millions"
     chart.legend = None
-    chart.add_data(Reference(ws, min_col=2, min_row=29, max_row=35), titles_from_data=True)
-    chart.set_categories(Reference(ws, min_col=1, min_row=30, max_row=35))
+    chart.add_data(Reference(ws, min_col=2, min_row=29, max_row=36), titles_from_data=True)
+    chart.set_categories(Reference(ws, min_col=1, min_row=30, max_row=36))
     chart.width = 16
     chart.height = 11
     ws.add_chart(chart, "G4")
@@ -1130,7 +1108,7 @@ def _build_checks_tab(
         ("Forecast Plausibility: Min Quarterly NI > $1B", "04_Model_Forecast Block 1", f"=MIN('04_Model_Forecast'!C{fcst_map['B1_ROW_NET_INC']}:L{fcst_map['B1_ROW_NET_INC']})", '>1000'),
         ("Valid Active Scenario Selected", "03_Drivers_Assumptions!$C$4", "=IF(OR('03_Drivers_Assumptions'!$C$4=\"BASE\",'03_Drivers_Assumptions'!$C$4=\"BULL\",'03_Drivers_Assumptions'!$C$4=\"BEAR\"),1,0)", '=1'),
         ("Driver Bounds: Deposit Beta in [0, 1]", "03_Drivers_Assumptions!B7:D7", "=IF(AND(MIN('03_Drivers_Assumptions'!B7:D7)>=0,MAX('03_Drivers_Assumptions'!B7:D7)<=1),1,0)", '=1'),
-        ("Driver Bounds: Comp Blend in [0,1] & Tax Floor<=Cap in [0,1]", "03_Drivers_Assumptions!B17:B19", "=IF(AND('03_Drivers_Assumptions'!B17>=0,'03_Drivers_Assumptions'!B17<=1,'03_Drivers_Assumptions'!B18>=0,'03_Drivers_Assumptions'!B19<=1,'03_Drivers_Assumptions'!B18<='03_Drivers_Assumptions'!B19),1,0)", '=1'),
+        ("Driver Bounds: Comp Blend [0,1], Tax [0,1], Neg-PCL Stress [0,0.10]", "03_Drivers_Assumptions!B17:B20", "=IF(AND('03_Drivers_Assumptions'!B17>=0,'03_Drivers_Assumptions'!B17<=1,'03_Drivers_Assumptions'!B18>=0,'03_Drivers_Assumptions'!B19<=1,'03_Drivers_Assumptions'!B18<='03_Drivers_Assumptions'!B19,'03_Drivers_Assumptions'!B20>=0,'03_Drivers_Assumptions'!B20<=0.10),1,0)", '=1'),
         ("Driver Bounds: NII Sens [0,0.15], Rate [-3,3], Growth/Infl [0.7,1.3], Unrate [-1.5,5]", "03_Drivers_Assumptions!B8:D13", "=IF(AND(MIN('03_Drivers_Assumptions'!B8:D8)>=0,MAX('03_Drivers_Assumptions'!B8:D8)<=0.15,MIN('03_Drivers_Assumptions'!B9:D9)>=-3,MAX('03_Drivers_Assumptions'!B9:D9)<=3,MIN('03_Drivers_Assumptions'!B10:D12)>=0.7,MAX('03_Drivers_Assumptions'!B10:D12)<=1.3,MIN('03_Drivers_Assumptions'!B13:D13)>=-1.5,MAX('03_Drivers_Assumptions'!B13:D13)<=5,MIN('03_Drivers_Assumptions'!B15:B15)>=0,MAX('03_Drivers_Assumptions'!B15:B15)<=2,MIN('03_Drivers_Assumptions'!B16:B16)>=0,MAX('03_Drivers_Assumptions'!B16:B16)<=1),1,0)", '=1'),
         ("Block 2 Scenario Matrix Plausibility (Min NI > $1B)", "04_Model_Forecast!C31:M31", f"=MIN('04_Model_Forecast'!C{fcst_map['B2_ROW_NET_INC']}:M{fcst_map['B2_ROW_NET_INC']})", '>1000'),
     ]

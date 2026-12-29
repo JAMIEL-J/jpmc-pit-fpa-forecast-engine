@@ -15,6 +15,7 @@ from src.db import DB_PATH, get_connection, init_db
 # Excluded: BAC (Q1'23 custom `bac:` PCL tag, $134M gap) and C (no 2026 companyfacts, composite PCL gap)
 ENTITIES = ("JPM", "GS", "MS")
 STATUTORY_TAX_RATE = 0.21
+NEG_PCL_BEAR_RATE = 0.02
 
 
 @dataclass(frozen=True)
@@ -218,6 +219,19 @@ def _forecast_quarters(
     if not ((day_gaps >= 85) & (day_gaps <= 95)).all():
         raise ValueError(f"[{entity_id}] Non-contiguous quarters detected <= {cutoff_date}")
 
+    # Ensure the latest expected pre-cutoff quarter is present (cannot silently roll back)
+    expected_latest = {
+        "2023-12-31": date(2023, 9, 30),
+        "2024-12-31": date(2024, 9, 30),
+        "2026-11-06": date(2026, 9, 30),
+    }.get(cutoff_date)
+    if expected_latest is not None:
+        actual_latest = pd.to_datetime(actuals["period_end"]).iloc[-1].date()
+        if actual_latest != expected_latest:
+            raise ValueError(
+                f"[{entity_id}] Missing latest quarter {expected_latest} <= {cutoff_date} (got {actual_latest})"
+            )
+
     base_nii = float(trailing_4q["NII"].mean())
     base_nir = float(trailing_4q["NIR"].mean())
     base_nie_comp = float(trailing_4q["NIE_COMP"].mean())
@@ -234,7 +248,7 @@ def _forecast_quarters(
     for scenario in SCENARIOS.values():
         nii_factor = 1.0 + (
             scenario.nii_rate_sens_per_pp
-            * (macro["dff_delta_pp"] + scenario.rate_shift_pp)
+            * scenario.rate_shift_pp
             * (1.0 - scenario.deposit_beta)
         )
         pcl_mult = max(
@@ -257,7 +271,7 @@ def _forecast_quarters(
             if base_pcl > 0:
                 pcl = base_pcl * pcl_mult
             else:
-                pcl = 0.02 * base_net_rev if scenario.name == "BEAR" else 0.0
+                pcl = NEG_PCL_BEAR_RATE * base_net_rev if scenario.name == "BEAR" else 0.0
             pti = ppnr - pcl
             tax = pti * eff_tax_rate
             net_inc = pti - tax
@@ -303,7 +317,7 @@ def _forecast_quarters(
                     "benchmark_usd_m": round(naive_vals[metric_id], 4),
                 }
             )
-            if not sply_q.empty:
+            if len(target_quarters) == 1 and not sply_q.empty:
                 bench_rows.append(
                     {
                         "run_id": run_id,

@@ -117,7 +117,7 @@ CREATE TABLE forecast_runs (
 
 To ensure strict alignment with banking norms and core security compliance, this project enforces the following five control layers:
 
-| Control Domain | Applicable Standard / Norm | How This Project Complies (Strict Rules) |
+| Control Domain | Applicable Standard / Norm | Design Targets & Controls (Conceptual Reference Only) |
 | :--- | :--- | :--- |
 | **Data Privacy & PII** | GLBA, GDPR, Bank Data Classification | **Public data only.** Zero customer PII, zero account numbers, zero employee-level payroll records, zero internal/scraped login data. All inputs come from public SEC EDGAR & FRED endpoints. |
 | **Market Integrity & MNPI** | SEC Reg FD / Insider Trading Policies | **Zero MNPI.** Only publicly filed `10-K`/`10-Q`/`8-K` and public press releases are ingested. Every row carries a verifiable `source_url` and `filing_date`. |

@@ -47,7 +47,7 @@ def test_required_tabs_and_live_formulas() -> None:
             assert "_xlfn." not in val
 
     ws_bridge = wb["05_Variance_Bridge"]
-    for row in range(6, 36):
+    for row in range(6, 39):
         val = ws_bridge.cell(row=row, column=3).value
         if val is not None:
             assert isinstance(val, str) and val.startswith("="), (
@@ -79,11 +79,17 @@ def test_zero_excel_errors_and_passing_audit_checks() -> None:
     assert all(s == "PASS" for s in statuses), f"Audit check failed: {statuses}"
     assert ws_chk.cell(row=18, column=4).value == "PASS"
 
+    # H8 guard: FY22 & FY23 annual CORE_NET_INC_V24 must be > 0 (not zeroed out)
+    ws_hist = wb["02_Historical_Actuals"]
+    assert float(ws_hist["V48"].value) > 0
+    assert float(ws_hist["W48"].value) > 0
+
 
 def test_excel_matches_python_within_1m() -> None:
-    """Every forecast line on 04_Model_Forecast must match DuckDB forecast_runs within $1M."""
+    """Every forecast line on 04_Model_Forecast & 05_Variance_Bridge must match DuckDB."""
     wb = openpyxl.load_workbook(XLSX_PATH, data_only=True)
     ws_fcst = wb["04_Model_Forecast"]
+    ws_bridge = wb["05_Variance_Bridge"]
 
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         rows = con.execute(
@@ -93,6 +99,16 @@ def test_excel_matches_python_within_1m() -> None:
             WHERE entity_id = 'JPM';
             """
         ).fetchall()
+        bridge_db = dict(
+            con.execute(
+                """
+                SELECT component, SUM(net_inc_impact_m)
+                FROM variance_bridge
+                WHERE run_id = 'FY25_PSEUDO_OOS' AND entity_id = 'JPM' AND scenario = 'BASE'
+                GROUP BY component;
+                """
+            ).fetchall()
+        )
 
     db_vals = {
         (run_id, scen, tgt, mid): float(val) for run_id, scen, tgt, mid, val in rows
@@ -117,3 +133,14 @@ def test_excel_matches_python_within_1m() -> None:
                 f"Parity mismatch {run_id} {scen} {tgt} {metric_id}: "
                 f"Excel={xl_val:,.2f} vs Python={py_val:,.2f}"
             )
+
+    # Verify 05_Variance_Bridge annual components match DuckDB variance_bridge within $0.1M
+    xl_bridge = {
+        ws_bridge.cell(row=r, column=1).value: ws_bridge.cell(row=r, column=7).value
+        for r in range(24, 34)
+        if ws_bridge.cell(row=r, column=1).value
+    }
+    for comp, db_v in bridge_db.items():
+        assert abs(float(xl_bridge[comp]) - float(db_v)) <= 0.1, (
+            f"05_Variance_Bridge {comp} mismatch: Excel={xl_bridge[comp]} vs DB={db_v}"
+        )

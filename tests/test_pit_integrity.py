@@ -106,6 +106,23 @@ def test_non_contiguous_quarter_raises(tmp_path: Path) -> None:
         _forecast_quarters("FY25_PSEUDO_OOS", "JPM", "2024-12-31", [(date(2025, 3, 31), 1)], db_path=mut_db)
 
 
+def test_latest_quarter_deletion_raises(tmp_path: Path) -> None:
+    """Deleting the latest pre-cutoff quarter (Q3'24) must raise ValueError."""
+    import shutil
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from src.model_engine import _forecast_quarters
+
+    mut_db = tmp_path / "mut_end.duckdb"
+    shutil.copy2(DB_PATH, mut_db)
+    with duckdb.connect(str(mut_db)) as con:
+        con.execute("DELETE FROM raw_sec_line_items WHERE entity_id='JPM' AND period_end = DATE '2024-09-30';")
+
+    with pytest.raises(ValueError, match="Missing latest quarter"):
+        _forecast_quarters("FY25_PSEUDO_OOS", "JPM", "2024-12-31", [(date(2025, 3, 31), 1)], db_path=mut_db)
+
+
 def test_excel_v24_isolated_from_post_2024_restatements(tmp_path: Path) -> None:
     """A synthetic 2026-06-01 restatement of Q3'24 must not alter Excel hist24 inputs."""
     import shutil

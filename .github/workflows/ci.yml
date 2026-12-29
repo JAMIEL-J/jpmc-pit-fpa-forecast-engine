@@ -18,9 +18,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libreoffice-calc
-          pip install -r requirements.txt
-      - name: Rebuild model, bridge, Excel, JSON & run pytest
+          pip install -r requirements.txt ruff
+      - name: Lint & rebuild model, bridge, Excel, JSON & run pytest
         run: |
+          ruff check --select F821 src tests
           python src/model_engine.py
           python src/variance_bridge.py
           python src/build_excel.py

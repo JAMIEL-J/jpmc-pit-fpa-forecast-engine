@@ -178,7 +178,8 @@ def _extract_single_tag_rows(
             "source_url": _filing_index_url(cik, fact["accn"]),
         }
 
-    # Derive standalone Q4 = FY - 9M for each 10-K filing unless directly reported
+    # Derive standalone Q4 = FY - 9M for each 10-K filing unless directly reported.
+    # Guard against splicing pre-reclass 9M with post-reclass FY (e.g., GS FY24 NII).
     for fact in fy_10k:
         end_s = fact["end"]
         filed_s = fact["filed"]
@@ -192,8 +193,24 @@ def _extract_single_tag_rows(
         ]
         if not candidates_9m:
             continue
-        _, val_9m = max(candidates_9m, key=lambda item: item[0])
+        best_9m_date, val_9m = max(candidates_9m, key=lambda item: item[0])
         val_fy = float(fact["val"]) / 1_000_000.0
+
+        # If a later 9M filing restated 9M by >$1.5M while a later comparative FY matches
+        # this FY within $1.5M, then this 10-K already reflects the new basis and pairing
+        # with the old 9M would dump the entire reclassification into Q4.
+        later_9m_restated = any(
+            abs(v_later - val_9m) > 1.5
+            for f_later, v_later in ytd_9m_vals.get(fy, [])
+            if f_later > filed_s
+        )
+        later_fy_same = any(
+            abs((float(f2["val"]) / 1_000_000.0) - val_fy) <= 1.5
+            for f2 in fy_10k
+            if date.fromisoformat(f2["end"]).year == fy and f2["filed"] > filed_s
+        )
+        if later_9m_restated and later_fy_same:
+            continue
 
         standalone[key] = {
             "entity_id": entity_id,
