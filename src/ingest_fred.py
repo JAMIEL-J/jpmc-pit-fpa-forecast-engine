@@ -1,4 +1,4 @@
-"""Ingest public FRED macro series into DuckDB (raw_fred_macro)."""
+"""Ingest real-time ALFRED vintage macro series into DuckDB (raw_fred_macro)."""
 
 from __future__ import annotations
 
@@ -14,34 +14,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection, init_db
 
 FRED_SERIES = ("DFF", "DGS10", "UNRATE", "CPIAUCSL")
-FRED_CSV_URL = (
-    "https://fred.stlouisfed.org/graph/fredgraph.csv"
-    "?id={series_id}&cosd=2022-01-01&coed=2026-12-31"
+ALFRED_VINTAGES = ("2023-12-31", "2024-12-31", "2025-12-31", "2026-10-31")
+ALFRED_CSV_URL = (
+    "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
+    "?id={series_id}&cosd=2022-01-01&coed={vintage_date}&vintage_date={vintage_date}"
 )
 
 
-def fetch_fred_series(series_id: str, timeout: int = 30) -> pd.DataFrame:
-    """Fetch a single FRED series via the public no-key CSV endpoint."""
-    url = FRED_CSV_URL.format(series_id=series_id)
+def fetch_alfred_vintage(
+    series_id: str, vintage_date: str, timeout: int = 30
+) -> pd.DataFrame:
+    """Fetch a point-in-time ALFRED vintage CSV snapshot as of vintage_date."""
+    url = ALFRED_CSV_URL.format(series_id=series_id, vintage_date=vintage_date)
     resp = requests.get(url, timeout=timeout)
     resp.raise_for_status()
 
+    col_name = f"{series_id}_{vintage_date.replace('-', '')}"
     rows: list[dict[str, object]] = []
     reader = csv.DictReader(io.StringIO(resp.text))
     for row in reader:
         obs_date = (row.get("observation_date") or "").strip()
-        raw_val = (row.get(series_id) or "").strip()
+        raw_val = (row.get(col_name) or row.get(series_id) or "").strip()
         if not obs_date or not raw_val or raw_val == ".":
             continue
-        val = float(raw_val)
-        # v1 approximation: public CSV lacks ALFRED vintage release dates,
-        # so release_date is set equal to obs_date.
         rows.append(
             {
                 "series_id": series_id,
                 "obs_date": obs_date,
-                "release_date": obs_date,
-                "value": val,
+                "release_date": vintage_date,
+                "value": float(raw_val),
             }
         )
 
@@ -49,12 +50,17 @@ def fetch_fred_series(series_id: str, timeout: int = 30) -> pd.DataFrame:
 
 
 def ingest_fred(db_path: Path | str = DB_PATH) -> dict[str, tuple[int, str, str]]:
-    """Fetch all configured FRED series and upsert them into raw_fred_macro."""
+    """Fetch ALFRED vintages for all configured series and upsert into raw_fred_macro."""
     init_db(db_path)
-    frames = [fetch_fred_series(sid) for sid in FRED_SERIES]
+    frames = [
+        fetch_alfred_vintage(sid, v_date)
+        for v_date in ALFRED_VINTAGES
+        for sid in FRED_SERIES
+    ]
     combined = pd.concat(frames, ignore_index=True)
 
     with get_connection(db_path) as con:
+        con.execute("DELETE FROM raw_fred_macro;")
         con.register("fred_df", combined)
         con.execute(
             """
@@ -87,6 +93,6 @@ def ingest_fred(db_path: Path | str = DB_PATH) -> dict[str, tuple[int, str, str]
 if __name__ == "__main__":
     stats = ingest_fred()
     total = sum(v[0] for v in stats.values())
-    print(f"Upserted FRED macro data into {DB_PATH} ({total} total rows):")
+    print(f"Upserted ALFRED vintage macro data into {DB_PATH} ({total} total rows across {len(ALFRED_VINTAGES)} vintages):")
     for sid, (cnt, min_d, max_d) in stats.items():
         print(f"  {sid:10s}: {cnt:5d} rows ({min_d} to {max_d})")

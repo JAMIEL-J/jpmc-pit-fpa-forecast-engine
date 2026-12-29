@@ -1,4 +1,4 @@
-"""Point-in-time driver-based FP&A forecast engine for JPMorgan Chase."""
+"""Point-in-time Core driver-based FP&A forecast engine with naive benchmarks (JPM & GS)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection, init_db
+
+ENTITIES = ("JPM", "GS")
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,8 @@ class ScenarioConfig:
     unrate_shift_pp: float
 
 
+# In rate cuts (BEAR), a lower deposit_beta (sticky deposit floor) amplifies NII drag
+# via (1 - deposit_beta). In hikes (BULL), lower beta captures more asset-yield upside.
 SCENARIOS: dict[str, ScenarioConfig] = {
     "BASE": ScenarioConfig(
         name="BASE",
@@ -50,7 +54,7 @@ SCENARIOS: dict[str, ScenarioConfig] = {
     ),
     "BEAR": ScenarioConfig(
         name="BEAR",
-        deposit_beta=0.65,
+        deposit_beta=0.25,
         nii_rate_sens_per_pp=0.035,
         rate_shift_pp=-0.75,
         nir_growth=0.95,
@@ -75,54 +79,110 @@ FORECAST_METRICS = (
 )
 
 
-def _load_pit_actuals(pit_view: str, db_path: Path | str = DB_PATH) -> pd.DataFrame:
-    """Load pivoted consolidated quarterly actuals strictly from a PiT view."""
+def _load_pit_core_actuals(
+    cutoff_date: str, db_path: Path | str = DB_PATH, entity_id: str = "JPM"
+) -> pd.DataFrame:
+    """Load PiT consolidated actuals strictly <= cutoff_date, stripped of significant items."""
     with get_connection(db_path) as con:
-        df = con.execute(
+        sec_df = con.execute(
             f"""
             SELECT period_end, fiscal_year, fiscal_quarter, metric_id, value_usd_m
-            FROM {pit_view}
-            WHERE entity_id = 'JPM' AND segment = 'CONSOLIDATED'
+            FROM raw_sec_line_items
+            WHERE entity_id = ?
+              AND segment = 'CONSOLIDATED'
+              AND filing_date <= DATE '{cutoff_date}'
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY entity_id, metric_id, segment, period_end
+                ORDER BY filing_date DESC
+            ) = 1
             ORDER BY period_end, metric_id;
-            """
+            """,
+            [entity_id],
         ).df()
-    pivoted = df.pivot(
+
+        sig_df = con.execute(
+            f"""
+            SELECT period_end, metric_id, SUM(amount_usd_m) AS sig_m
+            FROM significant_items
+            WHERE entity_id = ? AND filing_date <= DATE '{cutoff_date}'
+            GROUP BY period_end, metric_id;
+            """,
+            [entity_id],
+        ).df()
+
+    piv = sec_df.pivot(
         index=["period_end", "fiscal_year", "fiscal_quarter"],
         columns="metric_id",
         values="value_usd_m",
     ).reset_index()
-    pivoted["NIE_OTHER"] = pivoted["NIE"] - pivoted["NIE_COMP"]
-    return pivoted.sort_values("period_end").reset_index(drop=True)
+
+    # Preserve reported tax rate before stripping pre-tax one-offs
+    piv["REP_TAX_RATE"] = (piv["TAX"] / piv["PTI"]).clip(0.18, 0.25)
+
+    if not sig_df.empty:
+        sig_piv = sig_df.pivot(
+            index="period_end", columns="metric_id", values="sig_m"
+        ).fillna(0.0)
+        for col in sig_piv.columns:
+            if col in piv.columns:
+                adj = piv["period_end"].map(sig_piv[col]).fillna(0.0)
+                piv[col] = piv[col] - adj
+
+    # Recompute Core GAAP subtotals cleanly
+    piv["NET_REV"] = piv["NII"] + piv["NIR"]
+    piv["NIE_OTHER"] = piv["NIE"] - piv["NIE_COMP"]
+    piv["PPNR"] = piv["NET_REV"] - piv["NIE"]
+    piv["PTI"] = piv["PPNR"] - piv["PCL"]
+    piv["TAX"] = piv["PTI"] * piv["REP_TAX_RATE"]
+    piv["NET_INC"] = piv["PTI"] - piv["TAX"]
+    return piv.sort_values("period_end").reset_index(drop=True)
 
 
 def _load_macro_anchor(cutoff_date: str, db_path: Path | str = DB_PATH) -> dict[str, float]:
-    """Compute quarterly DFF delta and UNRATE anchor strictly <= cutoff_date."""
+    """Compute PiT macro anchors (DFF delta, DGS10-DFF term spread, UNRATE delta) from ALFRED."""
     with get_connection(db_path) as con:
         q_macro = con.execute(
             f"""
+            WITH latest_vintage AS (
+                SELECT series_id, obs_date, value
+                FROM raw_fred_macro
+                WHERE release_date <= DATE '{cutoff_date}'
+                  AND obs_date <= DATE '{cutoff_date}'
+                QUALIFY ROW_NUMBER() OVER (
+                    PARTITION BY series_id, obs_date
+                    ORDER BY release_date DESC
+                ) = 1
+            )
             SELECT
                 DATE_TRUNC('quarter', obs_date) AS qtr,
                 AVG(CASE WHEN series_id = 'DFF' THEN value END) AS dff,
+                AVG(CASE WHEN series_id = 'DGS10' THEN value END) AS dgs10,
                 AVG(CASE WHEN series_id = 'UNRATE' THEN value END) AS unrate
-            FROM raw_fred_macro
-            WHERE obs_date <= DATE '{cutoff_date}'
-              AND release_date <= DATE '{cutoff_date}'
+            FROM latest_vintage
             GROUP BY 1
             ORDER BY 1;
             """
         ).df()
 
-    latest_dff = float(q_macro["dff"].dropna().iloc[-1])
-    trailing_4q_dff = float(q_macro["dff"].dropna().iloc[-4:].mean())
-    latest_unrate = float(q_macro["unrate"].dropna().iloc[-1])
+    dff_s = q_macro["dff"].dropna()
+    dgs10_s = q_macro["dgs10"].dropna()
+    unrate_s = q_macro["unrate"].dropna()
+
+    latest_dff = float(dff_s.iloc[-1])
+    trailing_4q_dff = float(dff_s.iloc[-4:].mean())
+    latest_dgs10 = float(dgs10_s.iloc[-1])
+    latest_unrate = float(unrate_s.iloc[-1])
+    trailing_4q_unrate = float(unrate_s.iloc[-4:].mean())
+
     return {
         "dff_delta_pp": latest_dff - trailing_4q_dff,
-        "latest_unrate": latest_unrate,
+        "term_spread_pp": latest_dgs10 - latest_dff,
+        "unrate_delta_pp": latest_unrate - trailing_4q_unrate,
     }
 
 
 def _nir_seasonal_weights(actuals: pd.DataFrame) -> dict[int, float]:
-    """Derive normalized quarterly NIR seasonal weights from PiT history."""
+    """Derive normalized quarterly Core NIR seasonal weights from PiT history."""
     q_means = actuals.groupby("fiscal_quarter")["NIR"].mean().to_dict()
     overall_mean = sum(q_means.values()) / len(q_means)
     return {int(q): float(val / overall_mean) for q, val in q_means.items()}
@@ -130,13 +190,13 @@ def _nir_seasonal_weights(actuals: pd.DataFrame) -> dict[int, float]:
 
 def _forecast_quarters(
     run_id: str,
+    entity_id: str,
     cutoff_date: str,
-    pit_view: str,
     target_quarters: list[tuple[date, int]],
     db_path: Path | str = DB_PATH,
-) -> list[dict[str, object]]:
-    """Run the shared bottom-up driver engine for a list of (period_end, quarter)."""
-    actuals = _load_pit_actuals(pit_view, db_path)
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Run Core driver engine + Trailing-4Q Naive Benchmark for an entity."""
+    actuals = _load_pit_core_actuals(cutoff_date, db_path, entity_id=entity_id)
     macro = _load_macro_anchor(cutoff_date, db_path)
     trailing_4q = actuals.tail(4)
 
@@ -151,21 +211,23 @@ def _forecast_quarters(
     )
     nir_weights = _nir_seasonal_weights(actuals)
 
-    rows: list[dict[str, object]] = []
+    fcst_rows: list[dict[str, object]] = []
     for scenario in SCENARIOS.values():
         nii_factor = 1.0 + (
             scenario.nii_rate_sens_per_pp
             * (macro["dff_delta_pp"] + scenario.rate_shift_pp)
             * (1.0 - scenario.deposit_beta)
+            + 0.015 * macro["term_spread_pp"]
         )
-        pcl_mult = max(0.75, 1.0 + 0.35 * scenario.unrate_shift_pp)
+        pcl_mult = max(
+            0.75, 1.0 + 0.35 * (macro["unrate_delta_pp"] + scenario.unrate_shift_pp)
+        )
 
         for target_period, fq in target_quarters:
             nii = base_nii * nii_factor
             nir = base_nir * nir_weights[fq] * scenario.nir_growth
             net_rev = nii + nir
 
-            # Blend revenue-linked variable comp with sticky wage-inflated base comp
             nie_comp = 0.5 * (net_rev * comp_ratio) + 0.5 * (
                 base_nie_comp * scenario.wage_inflation
             )
@@ -192,10 +254,10 @@ def _forecast_quarters(
                 "NET_INC": net_inc,
             }
             for metric_id in FORECAST_METRICS:
-                rows.append(
+                fcst_rows.append(
                     {
                         "run_id": run_id,
-                        "entity_id": "JPM",
+                        "entity_id": entity_id,
                         "cutoff_date": cutoff_date,
                         "scenario": scenario.name,
                         "target_period": target_period.isoformat(),
@@ -203,38 +265,69 @@ def _forecast_quarters(
                         "forecast_usd_m": round(metrics[metric_id], 4),
                     }
                 )
-    return rows
+
+    # Naive persistence benchmark: trailing 4Q Core mean repeated
+    bench_rows: list[dict[str, object]] = []
+    naive_vals = {m: float(trailing_4q[m].mean()) for m in FORECAST_METRICS}
+    for target_period, _fq in target_quarters:
+        for metric_id in FORECAST_METRICS:
+            bench_rows.append(
+                {
+                    "run_id": run_id,
+                    "entity_id": entity_id,
+                    "benchmark_name": "TRAILING_4Q_NAIVE",
+                    "target_period": target_period.isoformat(),
+                    "metric_id": metric_id,
+                    "benchmark_usd_m": round(naive_vals[metric_id], 4),
+                }
+            )
+
+    return fcst_rows, bench_rows
 
 
-def run_all_forecasts(db_path: Path | str = DB_PATH) -> pd.DataFrame:
-    """Execute FY25_BLIND_BACKTEST and FY26_9P3_ROLLING and upsert to forecast_runs."""
+def run_all_forecasts(
+    entities: tuple[str, ...] = ENTITIES, db_path: Path | str = DB_PATH
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Execute rolling-origin, FY25 pseudo-OOS, and FY26 9+3 forecasts."""
     init_db(db_path)
 
-    fy25_targets = [
-        (date(2025, 3, 31), 1),
-        (date(2025, 6, 30), 2),
-        (date(2025, 9, 30), 3),
-        (date(2025, 12, 31), 4),
+    run_specs = [
+        (
+            "FY24_ROLLING_ORIGIN",
+            "2023-12-31",
+            [(date(2024, 3, 31), 1), (date(2024, 6, 30), 2), (date(2024, 9, 30), 3), (date(2024, 12, 31), 4)],
+        ),
+        (
+            "FY25_BLIND_BACKTEST",
+            "2024-12-31",
+            [(date(2025, 3, 31), 1), (date(2025, 6, 30), 2), (date(2025, 9, 30), 3), (date(2025, 12, 31), 4)],
+        ),
+        (
+            "FY26_9P3_ROLLING",
+            "2026-10-31",
+            [(date(2026, 12, 31), 4)],
+        ),
     ]
-    fy26_q4_target = [(date(2026, 12, 31), 4)]
 
-    all_rows = _forecast_quarters(
-        run_id="FY25_BLIND_BACKTEST",
-        cutoff_date="2024-12-31",
-        pit_view="v_pit_2024_12_31",
-        target_quarters=fy25_targets,
-        db_path=db_path,
-    ) + _forecast_quarters(
-        run_id="FY26_9P3_ROLLING",
-        cutoff_date="2026-10-31",
-        pit_view="v_pit_2026_10_31",
-        target_quarters=fy26_q4_target,
-        db_path=db_path,
-    )
-    df = pd.DataFrame(all_rows)
+    all_fcst: list[dict[str, object]] = []
+    all_bench: list[dict[str, object]] = []
+    for entity_id in entities:
+        for run_id, cutoff, targets in run_specs:
+            f_rows, b_rows = _forecast_quarters(
+                run_id=run_id,
+                entity_id=entity_id,
+                cutoff_date=cutoff,
+                target_quarters=targets,
+                db_path=db_path,
+            )
+            all_fcst.extend(f_rows)
+            all_bench.extend(b_rows)
+
+    df_fcst = pd.DataFrame(all_fcst)
+    df_bench = pd.DataFrame(all_bench)
 
     with get_connection(db_path) as con:
-        con.register("fcst_df", df)
+        con.register("fcst_df", df_fcst)
         con.execute(
             """
             INSERT INTO forecast_runs (
@@ -242,13 +335,8 @@ def run_all_forecasts(db_path: Path | str = DB_PATH) -> pd.DataFrame:
                 target_period, metric_id, forecast_usd_m
             )
             SELECT
-                run_id,
-                entity_id,
-                CAST(cutoff_date AS DATE),
-                scenario,
-                CAST(target_period AS DATE),
-                metric_id,
-                CAST(forecast_usd_m AS DOUBLE)
+                run_id, entity_id, CAST(cutoff_date AS DATE), scenario,
+                CAST(target_period AS DATE), metric_id, CAST(forecast_usd_m AS DOUBLE)
             FROM fcst_df
             ON CONFLICT (run_id, entity_id, scenario, target_period, metric_id)
             DO UPDATE SET
@@ -256,41 +344,53 @@ def run_all_forecasts(db_path: Path | str = DB_PATH) -> pd.DataFrame:
                 forecast_usd_m = excluded.forecast_usd_m;
             """
         )
-    return df
+
+        con.register("bench_df", df_bench)
+        con.execute(
+            """
+            INSERT INTO model_benchmarks (
+                run_id, entity_id, benchmark_name,
+                target_period, metric_id, benchmark_usd_m
+            )
+            SELECT
+                run_id, entity_id, benchmark_name,
+                CAST(target_period AS DATE), metric_id, CAST(benchmark_usd_m AS DOUBLE)
+            FROM bench_df
+            ON CONFLICT (run_id, entity_id, benchmark_name, target_period, metric_id)
+            DO UPDATE SET benchmark_usd_m = excluded.benchmark_usd_m;
+            """
+        )
+
+    return df_fcst, df_bench
 
 
 if __name__ == "__main__":
-    df = run_all_forecasts()
-    print(f"Upserted {len(df)} forecast rows into {DB_PATH}")
+    df_fcst, df_bench = run_all_forecasts()
+    print(f"Upserted {len(df_fcst)} forecast rows and {len(df_bench)} naive benchmark rows into {DB_PATH}")
     with get_connection() as con:
-        # FY26 9M actuals (Q1-Q2 from v_pit_2026_10_31, Q3 filed 2026-11-03 in raw_sec_line_items)
-        ytd_9m_ni = con.execute(
-            """
-            WITH latest_2026 AS (
-                SELECT period_end, value_usd_m
-                FROM raw_sec_line_items
-                WHERE entity_id = 'JPM'
-                  AND segment = 'CONSOLIDATED'
+        for entity_id in ENTITIES:
+            rows = con.execute(
+                """
+                SELECT scenario, SUM(forecast_usd_m)
+                FROM forecast_runs
+                WHERE run_id = 'FY25_BLIND_BACKTEST'
+                  AND entity_id = ?
                   AND metric_id = 'NET_INC'
-                  AND fiscal_year = 2026
-                QUALIFY ROW_NUMBER() OVER (
-                    PARTITION BY period_end ORDER BY filing_date DESC
-                ) = 1
-            )
-            SELECT SUM(value_usd_m) FROM latest_2026;
-            """
-        ).fetchone()[0]
-        q4_fcst = con.execute(
-            """
-            SELECT scenario, forecast_usd_m
-            FROM forecast_runs
-            WHERE run_id = 'FY26_9P3_ROLLING'
-              AND target_period = DATE '2026-12-31'
-              AND metric_id = 'NET_INC'
-            ORDER BY CASE scenario WHEN 'BEAR' THEN 1 WHEN 'BASE' THEN 2 ELSE 3 END;
-            """
-        ).fetchall()
-
-    print(f"\nFY26 9+3 Net Income Range (9M Actual = ${ytd_9m_ni:,.1f}M):")
-    for scen, q4_ni in q4_fcst:
-        print(f"  {scen:4s}: Q4 Fcst=${q4_ni:,.1f}M -> FY26 9+3=${ytd_9m_ni + q4_ni:,.1f}M")
+                GROUP BY scenario
+                ORDER BY CASE scenario WHEN 'BEAR' THEN 1 WHEN 'BASE' THEN 2 ELSE 3 END;
+                """,
+                [entity_id],
+            ).fetchall()
+            naive_ni = con.execute(
+                """
+                SELECT SUM(benchmark_usd_m)
+                FROM model_benchmarks
+                WHERE run_id = 'FY25_BLIND_BACKTEST'
+                  AND entity_id = ?
+                  AND metric_id = 'NET_INC';
+                """,
+                [entity_id],
+            ).fetchone()[0]
+            print(f"\n[{entity_id}] FY25 Core Forecast vs. Naive ($M): Naive=${naive_ni:,.1f}M")
+            for scen, ni in rows:
+                print(f"  {scen:4s}: ${ni:,.1f}M")

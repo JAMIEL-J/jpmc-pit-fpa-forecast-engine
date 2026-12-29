@@ -1,4 +1,4 @@
-"""Additive Net Income variance bridge for FY25 Blind Backtest vs. Actuals."""
+"""Additive Net Income variance bridge (Core Forecast vs. Reported Actuals, JPM & GS)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection, init_db
+
+ENTITIES = ("JPM", "GS")
 
 BRIDGE_COMPONENTS = (
     ("NII_VAR", "NII", 1.0),
@@ -41,11 +43,12 @@ def _ensure_bridge_table(db_path: Path | str = DB_PATH) -> None:
 
 
 def build_variance_bridge(
+    entity_id: str = "JPM",
     run_id: str = "FY25_BLIND_BACKTEST",
     scenario: str = "BASE",
     db_path: Path | str = DB_PATH,
 ) -> pd.DataFrame:
-    """Compute quarterly additive variance bridge and upsert into DuckDB."""
+    """Compute quarterly additive variance bridge for one entity and upsert."""
     init_db(db_path)
     _ensure_bridge_table(db_path)
 
@@ -54,19 +57,20 @@ def build_variance_bridge(
             """
             SELECT target_period AS period_end, metric_id, forecast_usd_m
             FROM forecast_runs
-            WHERE run_id = ? AND entity_id = 'JPM' AND scenario = ?;
+            WHERE run_id = ? AND entity_id = ? AND scenario = ?;
             """,
-            [run_id, scenario],
+            [run_id, entity_id, scenario],
         ).df()
 
         act_df = con.execute(
             """
             SELECT period_end, metric_id, value_usd_m AS actual_usd_m
             FROM v_pit_2026_10_31
-            WHERE entity_id = 'JPM'
+            WHERE entity_id = ?
               AND segment = 'CONSOLIDATED'
               AND fiscal_year = 2025;
-            """
+            """,
+            [entity_id],
         ).df()
 
     fcst_piv = fcst_df.pivot(
@@ -86,7 +90,7 @@ def build_variance_bridge(
             rows.append(
                 {
                     "run_id": run_id,
-                    "entity_id": "JPM",
+                    "entity_id": entity_id,
                     "scenario": scenario,
                     "period_end": str(period_end)[:10],
                     "component": comp_name,
@@ -125,45 +129,63 @@ def build_variance_bridge(
     return bridge_df
 
 
+def build_all_bridges(
+    entities: tuple[str, ...] = ENTITIES, db_path: Path | str = DB_PATH
+) -> pd.DataFrame:
+    """Compute and upsert FY25 variance bridges for all configured entities."""
+    frames = [build_variance_bridge(entity_id=e, db_path=db_path) for e in entities]
+    return pd.concat(frames, ignore_index=True)
+
+
 if __name__ == "__main__":
-    bridge = build_variance_bridge()
+    bridge = build_all_bridges()
+    print(f"Upserted {len(bridge)} variance_bridge rows across {ENTITIES}.")
+
     with get_connection() as con:
-        summary = con.execute(
+        rows = con.execute(
             """
-            WITH fcst AS (
-                SELECT metric_id, SUM(forecast_usd_m) AS fcst_fy25
+            WITH act AS (
+                SELECT
+                    entity_id,
+                    SUM(CASE WHEN metric_id = 'NET_REV' THEN value_usd_m END) AS act_rev,
+                    SUM(CASE WHEN metric_id = 'NIE' THEN value_usd_m END) AS act_nie,
+                    SUM(CASE WHEN metric_id = 'NIE_COMP' THEN value_usd_m END) AS act_comp,
+                    SUM(CASE WHEN metric_id = 'NET_INC' THEN value_usd_m END) AS act_ni
+                FROM v_pit_2026_10_31
+                WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025
+                GROUP BY entity_id
+            ),
+            fcst AS (
+                SELECT
+                    entity_id,
+                    SUM(CASE WHEN metric_id = 'NET_INC' THEN forecast_usd_m END) AS fcst_ni
                 FROM forecast_runs
                 WHERE run_id = 'FY25_BLIND_BACKTEST' AND scenario = 'BASE'
-                GROUP BY metric_id
+                GROUP BY entity_id
             ),
-            act AS (
-                SELECT metric_id, SUM(value_usd_m) AS act_fy25
-                FROM v_pit_2026_10_31
-                WHERE entity_id = 'JPM' AND segment = 'CONSOLIDATED' AND fiscal_year = 2025
-                GROUP BY metric_id
+            bench AS (
+                SELECT
+                    entity_id,
+                    SUM(CASE WHEN metric_id = 'NET_INC' THEN benchmark_usd_m END) AS naive_ni
+                FROM model_benchmarks
+                WHERE run_id = 'FY25_BLIND_BACKTEST' AND benchmark_name = 'TRAILING_4Q_NAIVE'
+                GROUP BY entity_id
             )
             SELECT
-                f.metric_id,
-                f.fcst_fy25,
-                a.act_fy25,
-                a.act_fy25 - f.fcst_fy25 AS delta_m
-            FROM fcst f
-            JOIN act a USING (metric_id)
-            ORDER BY CASE f.metric_id
-                WHEN 'NII' THEN 1 WHEN 'NIR' THEN 2 WHEN 'NET_REV' THEN 3
-                WHEN 'NIE_COMP' THEN 4 WHEN 'NIE' THEN 5 WHEN 'PCL' THEN 6
-                WHEN 'PTI' THEN 7 WHEN 'TAX' THEN 8 WHEN 'NET_INC' THEN 9
-                ELSE 10 END;
+                a.entity_id,
+                a.act_rev,
+                a.act_nie / a.act_rev * 100.0 AS eff_pct,
+                a.act_comp / a.act_rev * 100.0 AS comp_pct,
+                (f.fcst_ni - a.act_ni) / a.act_ni * 100.0 AS fcst_err_pct,
+                (b.naive_ni - a.act_ni) / a.act_ni * 100.0 AS naive_err_pct
+            FROM act a
+            JOIN fcst f USING (entity_id)
+            JOIN bench b USING (entity_id)
+            ORDER BY CASE a.entity_id WHEN 'JPM' THEN 1 ELSE 2 END;
             """
         ).fetchall()
 
-    print("FY25 Blind Backtest (BASE) vs. Actuals Full-Year Summary ($M):")
-    print(f"  {'Metric':10s} {'Forecast':>12s} {'Actual':>12s} {'Act - Fcst':>12s}")
-    for metric_id, fcst_v, act_v, delta_v in summary:
-        print(f"  {metric_id:10s} {fcst_v:12,.1f} {act_v:12,.1f} {delta_v:+12,.1f}")
-
-    fy25_bridge = bridge.groupby("component")["net_inc_impact_m"].sum()
-    print("\nFY25 Net Income Variance Bridge ($M):")
-    for comp, _, _ in BRIDGE_COMPONENTS:
-        print(f"  {comp:15s}: {fy25_bridge[comp]:+10,.1f}")
-    print(f"  {'TOTAL_BRIDGE':15s}: {fy25_bridge.sum():+10,.1f}")
+    print("\nSide-by-Side FY25 Actuals & Core BASE vs. Naive Error (JPM vs. GS):")
+    print(f"  {'Entity':6s} {'FY25 Net Rev ($M)':>18s} {'Eff Ratio':>11s} {'Comp Ratio':>11s} {'BASE Err':>10s} {'Naive Err':>11s}")
+    for eid, rev, eff_p, comp_p, err_p, n_err_p in rows:
+        print(f"  {eid:6s} {rev:18,.1f} {eff_p:10.1f}% {comp_p:10.1f}% {err_p:+9.1f}% {n_err_p:+10.1f}%")

@@ -1,4 +1,4 @@
-"""GAAP arithmetic and macro data completeness tests against output/jpmc_fpa.duckdb."""
+"""GAAP arithmetic and macro data completeness tests for JPM and GS."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
 TOLERANCE_USD_M = 1.5
 REQUIRED_FRED_SERIES = ("DFF", "DGS10", "UNRATE", "CPIAUCSL")
 REQUIRED_METRICS = {"NII", "NIR", "NET_REV", "NIE", "PCL", "PTI", "TAX", "NET_INC"}
+ENTITIES = ("JPM", "GS")
 
 
 def _pivot_quarters(rows: list[tuple[object, str, float]]) -> dict[str, dict[str, float]]:
@@ -45,36 +46,40 @@ def _assert_gaap_ties(quarters: dict[str, dict[str, float]], label: str) -> None
         )
 
 
-def test_pit_2026_10_31_gaap_ties() -> None:
+@pytest.mark.parametrize("entity_id", ENTITIES)
+def test_pit_2026_10_31_gaap_ties(entity_id: str) -> None:
     """All complete quarters visible as of 2026-10-31 must tie under US GAAP."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         rows = con.execute(
             """
             SELECT period_end, metric_id, value_usd_m
             FROM v_pit_2026_10_31
-            WHERE entity_id = 'JPM' AND segment = 'CONSOLIDATED';
-            """
+            WHERE entity_id = ? AND segment = 'CONSOLIDATED';
+            """,
+            [entity_id],
         ).fetchall()
     quarters = _pivot_quarters(rows)
-    _assert_gaap_ties(quarters, "v_pit_2026_10_31")
+    _assert_gaap_ties(quarters, f"v_pit_2026_10_31[{entity_id}]")
 
 
-def test_all_raw_sec_quarters_gaap_ties() -> None:
+@pytest.mark.parametrize("entity_id", ENTITIES)
+def test_all_raw_sec_quarters_gaap_ties(entity_id: str) -> None:
     """Every complete quarter in raw_sec_line_items (latest filing) must tie."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         rows = con.execute(
             """
             SELECT period_end, metric_id, value_usd_m
             FROM raw_sec_line_items
-            WHERE entity_id = 'JPM' AND segment = 'CONSOLIDATED'
+            WHERE entity_id = ? AND segment = 'CONSOLIDATED'
             QUALIFY ROW_NUMBER() OVER (
                 PARTITION BY entity_id, metric_id, segment, period_end
                 ORDER BY filing_date DESC
             ) = 1;
-            """
+            """,
+            [entity_id],
         ).fetchall()
     quarters = _pivot_quarters(rows)
-    _assert_gaap_ties(quarters, "raw_sec_line_items")
+    _assert_gaap_ties(quarters, f"raw_sec_line_items[{entity_id}]")
 
 
 def test_fred_macro_series_populated() -> None:

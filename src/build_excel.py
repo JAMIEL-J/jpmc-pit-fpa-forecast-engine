@@ -1,14 +1,14 @@
-"""Build institutional, formula-driven FP&A Excel workbook from DuckDB."""
+"""Build institutional, fully live-formula FP&A Excel workbook from DuckDB."""
 
 from __future__ import annotations
 
-from datetime import date
 import shutil
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+from datetime import date
 from pathlib import Path
 
 import openpyxl
@@ -18,7 +18,7 @@ from openpyxl.utils import get_column_letter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection
-from src.model_engine import SCENARIOS, _load_macro_anchor, _load_pit_actuals, _nir_seasonal_weights
+from src.model_engine import SCENARIOS
 
 OUTPUT_XLSX = (
     Path(__file__).resolve().parent.parent / "output" / "JPMC_FY25_FY26_FPA_Model.xlsx"
@@ -63,7 +63,7 @@ def _style_header_row(ws, row: int, start_col: int, end_col: int, fill=FILL_HEAD
         )
 
 
-def _auto_fit_columns(ws, min_width: int = 11, max_width: int = 38) -> None:
+def _auto_fit_columns(ws, min_width: int = 11, max_width: int = 40) -> None:
     """Auto-fit column widths with padding."""
     for col in ws.columns:
         col_letter = get_column_letter(col[0].column)
@@ -73,15 +73,12 @@ def _auto_fit_columns(ws, min_width: int = 11, max_width: int = 38) -> None:
             if val is None:
                 continue
             s = str(val)
-            if s.startswith("="):
-                max_len = max(max_len, 12)
-            else:
-                max_len = max(max_len, len(s))
+            max_len = max(max_len, 12 if s.startswith("=") else len(s))
         ws.column_dimensions[col_letter].width = min(max(max_len + 3, min_width), max_width)
 
 
 def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
-    """Query all required historical actuals and PiT calibration anchors from DuckDB."""
+    """Query historical actuals, significant items, and ALFRED macro series for JPM."""
     with get_connection(db_path) as con:
         hist_df = con.execute(
             """
@@ -96,40 +93,82 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
             """
         ).df()
 
-    hist_piv = hist_df.pivot(
-        index=["period_end", "fiscal_year", "fiscal_quarter"],
-        columns="metric_id",
-        values="value_usd_m",
-    ).reset_index()
-    hist_piv = hist_piv.sort_values("period_end").reset_index(drop=True)
+        sig_df = con.execute(
+            """
+            SELECT period_end, metric_id, SUM(amount_usd_m) AS sig_m
+            FROM significant_items
+            WHERE entity_id = 'JPM'
+            GROUP BY period_end, metric_id;
+            """
+        ).df()
 
-    pit24 = _load_pit_actuals("v_pit_2024_12_31", db_path)
-    pit26 = _load_pit_actuals("v_pit_2026_10_31", db_path)
-    macro24 = _load_macro_anchor("2024-12-31", db_path)
-    macro26 = _load_macro_anchor("2026-10-31", db_path)
+        macro_q = con.execute(
+            """
+            WITH latest_v AS (
+                SELECT series_id, obs_date, value
+                FROM raw_fred_macro
+                WHERE release_date <= DATE '2026-10-31'
+                QUALIFY ROW_NUMBER() OVER (
+                    PARTITION BY series_id, obs_date ORDER BY release_date DESC
+                ) = 1
+            )
+            SELECT
+                DATE_TRUNC('quarter', obs_date) AS qtr,
+                AVG(CASE WHEN series_id = 'DFF' THEN value END) AS dff,
+                AVG(CASE WHEN series_id = 'DGS10' THEN value END) AS dgs10,
+                AVG(CASE WHEN series_id = 'UNRATE' THEN value END) AS unrate
+            FROM latest_v
+            GROUP BY 1
+            ORDER BY 1;
+            """
+        ).df()
+
+        naive_fy25 = con.execute(
+            """
+            SELECT metric_id, SUM(benchmark_usd_m) AS naive_m
+            FROM model_benchmarks
+            WHERE run_id = 'FY25_BLIND_BACKTEST'
+              AND entity_id = 'JPM'
+              AND benchmark_name = 'TRAILING_4Q_NAIVE'
+            GROUP BY metric_id;
+            """
+        ).df()
+
+    hist_piv = (
+        hist_df.pivot(
+            index=["period_end", "fiscal_year", "fiscal_quarter"],
+            columns="metric_id",
+            values="value_usd_m",
+        )
+        .reset_index()
+        .sort_values("period_end")
+        .reset_index(drop=True)
+    )
+
+    sig_map: dict[tuple[str, str], float] = {}
+    for row in sig_df.itertuples(index=False):
+        sig_map[(str(row.period_end)[:10], row.metric_id)] = float(row.sig_m)
 
     return {
         "hist": hist_piv,
-        "pit24": pit24,
-        "pit26": pit26,
-        "macro24": macro24,
-        "macro26": macro26,
-        "nir_w24": _nir_seasonal_weights(pit24),
-        "nir_w26": _nir_seasonal_weights(pit26),
+        "sig_map": sig_map,
+        "macro_q": macro_q,
+        "naive_fy25": dict(zip(naive_fy25["metric_id"], naive_fy25["naive_m"])),
     }
 
 
-def _build_historical_tab(wb: openpyxl.Workbook, hist) -> dict[str, str]:
-    """Build 02_Historical_Actuals with blue raw inputs and black SUM/subtotal formulas."""
+def _build_historical_tab(
+    wb: openpyxl.Workbook, hist, sig_map: dict[tuple[str, str], float], macro_q
+) -> dict[str, str]:
+    """Build 02_Historical_Actuals with Reported, Significant Items, Core P&L, and Macro."""
     ws = wb.create_sheet("02_Historical_Actuals")
     ws.freeze_panes = "C5"
 
-    ws["A1"] = "JPMorgan Chase & Co. — Consolidated Historical Actuals ($ Millions)"
+    ws["A1"] = "JPMorgan Chase & Co. — Consolidated Historical Actuals, Significant Items & Core P&L ($M)"
     ws["A1"].font = FONT_TITLE
-    ws["A2"] = "Source: SEC EDGAR 10-Q / 10-K (Q4 derived as FY - 9M). Blue = Reported Input, Black = Formula."
+    ws["A2"] = "Blue = Reported SEC / ALFRED Input, Black = Formula. Core P&L strips disclosed one-offs."
     ws["A2"].font = FONT_SUBTITLE
 
-    # Columns: B = Line Item, C.. = Quarters + Annual Totals
     ws["A4"] = "Metric ID"
     ws["B4"] = "Line Item"
 
@@ -147,114 +186,158 @@ def _build_historical_tab(wb: openpyxl.Workbook, hist) -> dict[str, str]:
     q_col_letters: list[str] = []
     for q in quarters:
         cl = get_column_letter(col_idx)
-        label = f"Q{q.fiscal_quarter} '{str(q.fiscal_year)[2:]}"
-        ws.cell(row=4, column=col_idx, value=label)
+        ws.cell(row=4, column=col_idx, value=f"Q{q.fiscal_quarter} '{str(q.fiscal_year)[2:]}")
         col_map[str(q.period_end)[:10]] = cl
         q_col_letters.append(cl)
         col_idx += 1
 
-    for ann_label, idxs in annual_groups:
+    for ann_label, _idxs in annual_groups:
         cl = get_column_letter(col_idx)
         ws.cell(row=4, column=col_idx, value=ann_label)
         col_map[ann_label] = cl
         col_idx += 1
 
-    last_col = col_idx - 1
-    _style_header_row(ws, 4, 1, last_col)
+    _style_header_row(ws, 4, 1, col_idx - 1)
 
-    # Row layout: raw SEC inputs (blue) + derived GAAP subtotals (black)
     row_specs = [
-        ("NII", "Net Interest Income", "input", FMT_CCY),
-        ("NIR", "Noninterest Revenue", "input", FMT_CCY),
+        # Reported GAAP
+        ("NII", "Net Interest Income (Reported)", "input", FMT_CCY),
+        ("NIR", "Noninterest Revenue (Reported)", "input", FMT_CCY),
         ("NET_REV", "Net Revenue (Derived)", "formula", FMT_CCY),
-        ("NIE_COMP", "Compensation & Benefits", "input", FMT_CCY),
-        ("NIE_OTHER", "Other Noninterest Expense", "formula", FMT_CCY),
-        ("NIE", "Total Noninterest Expense", "input", FMT_CCY),
-        ("PPNR", "Pre-Provision Net Revenue (PPNR)", "formula", FMT_CCY),
-        ("PCL", "Provision for Credit Losses", "input", FMT_CCY),
+        ("NIE_COMP", "Compensation & Benefits (Reported)", "input", FMT_CCY),
+        ("NIE_OTHER", "Other Noninterest Expense (Derived)", "formula", FMT_CCY),
+        ("NIE", "Total Noninterest Expense (Reported)", "input", FMT_CCY),
+        ("PPNR", "PPNR (Reported)", "formula", FMT_CCY),
+        ("PCL", "Provision for Credit Losses (Reported)", "input", FMT_CCY),
         ("PTI", "Pre-Tax Income (Derived)", "formula", FMT_CCY),
-        ("TAX", "Income Tax Expense", "input", FMT_CCY),
+        ("TAX", "Income Tax Expense (Reported)", "input", FMT_CCY),
         ("NET_INC", "Net Income (Derived)", "formula", FMT_CCY),
-        ("EFF_RATIO", "Efficiency Ratio (NIE / Net Rev)", "formula", FMT_PCT),
-        ("REP_NET_REV", "Reported Net Revenue (SEC)", "input", FMT_CCY),
-        ("REP_PTI", "Reported Pre-Tax Income (SEC)", "input", FMT_CCY),
-        ("REP_NET_INC", "Reported Net Income (SEC)", "input", FMT_CCY),
+        ("EFF_RATIO", "Efficiency Ratio (Reported)", "formula", FMT_PCT),
+        ("REP_NET_REV", "SEC Reported Net Revenue", "input", FMT_CCY),
+        ("REP_PTI", "SEC Reported Pre-Tax Income", "input", FMT_CCY),
+        ("REP_NET_INC", "SEC Reported Net Income", "input", FMT_CCY),
+        # Significant / One-Off Items (Blue inputs)
+        ("SIG_NIR", "Significant Items in NIR (Visa / First Republic)", "sig_NIR", FMT_CCY),
+        ("SIG_NIE", "Significant Items in NIE (FDIC / Foundation)", "sig_NIE", FMT_CCY),
+        ("SIG_PCL", "Significant Items in PCL (Apple Card Reserve)", "sig_PCL", FMT_CCY),
+        # Core P&L (Live Black Formulas)
+        ("CORE_NII", "Core Net Interest Income", "core_eq_NII", FMT_CCY),
+        ("CORE_NIR", "Core Noninterest Revenue", "core_sub_NIR_SIG_NIR", FMT_CCY),
+        ("CORE_NET_REV", "Core Net Revenue", "core_rev", FMT_CCY),
+        ("CORE_NIE_COMP", "Core Compensation & Benefits", "core_eq_NIE_COMP", FMT_CCY),
+        ("CORE_NIE_OTHER", "Core Other Noninterest Expense", "core_nie_oth", FMT_CCY),
+        ("CORE_NIE", "Core Noninterest Expense", "core_sub_NIE_SIG_NIE", FMT_CCY),
+        ("CORE_PPNR", "Core PPNR", "core_ppnr", FMT_CCY),
+        ("CORE_PCL", "Core Provision for Credit Losses", "core_sub_PCL_SIG_PCL", FMT_CCY),
+        ("CORE_PTI", "Core Pre-Tax Income", "core_pti", FMT_CCY),
+        ("CORE_TAX", "Core Tax Expense", "core_tax", FMT_CCY),
+        ("CORE_NET_INC", "Core Net Income", "core_ni", FMT_CCY),
+        # ALFRED Macro Quarterly Anchors (Blue inputs)
+        ("MAC_DFF", "ALFRED Fed Funds Rate (DFF, %)", "macro_dff", FMT_DEC),
+        ("MAC_DGS10", "ALFRED 10Y Treasury Yield (DGS10, %)", "macro_dgs10", FMT_DEC),
+        ("MAC_UNRATE", "ALFRED Unemployment Rate (UNRATE, %)", "macro_unrate", FMT_DEC),
     ]
+
     metric_row: dict[str, int] = {
         mid: 5 + offset for offset, (mid, *_rest) in enumerate(row_specs)
     }
-    for offset, (mid, label, kind, num_fmt) in enumerate(row_specs):
-        r = metric_row[mid]
-        ws.cell(row=r, column=1, value=mid).font = FONT_FORMULA
-        ws.cell(row=r, column=2, value=label).font = (
-            FONT_FORMULA_BOLD if mid in ("NET_REV", "NIE", "PPNR", "PTI", "NET_INC") else FONT_FORMULA
-        )
 
-        # Populate quarters
+    macro_by_qtr = {
+        str(r.qtr)[:7]: r for r in macro_q.itertuples(index=False)
+    }
+
+    for mid, label, kind, num_fmt in row_specs:
+        r = metric_row[mid]
+        bold = mid in ("NET_REV", "NIE", "PPNR", "PTI", "NET_INC", "CORE_NET_REV", "CORE_PPNR", "CORE_NET_INC")
+        ws.cell(row=r, column=1, value=mid).font = FONT_FORMULA
+        ws.cell(row=r, column=2, value=label).font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
+
         for q_i, q in enumerate(quarters):
             c = 3 + q_i
             cl = get_column_letter(c)
+            p_str = str(q.period_end)[:10]
+            q_ym = f"{q.fiscal_year}-{(q.fiscal_quarter - 1) * 3 + 1:02d}"
             cell = ws.cell(row=r, column=c)
-            if kind == "input":
-                src_col = {
-                    "REP_NET_REV": "NET_REV",
-                    "REP_PTI": "PTI",
-                    "REP_NET_INC": "NET_INC",
-                }.get(mid, mid)
-                cell.value = float(getattr(q, src_col))
-                cell.font = FONT_INPUT
-            else:
-                if mid == "NET_REV":
-                    cell.value = f"={cl}{metric_row['NII']}+{cl}{metric_row['NIR']}"
-                elif mid == "NIE_OTHER":
-                    cell.value = f"={cl}{metric_row['NIE']}-{cl}{metric_row['NIE_COMP']}"
-                elif mid == "PPNR":
-                    cell.value = f"={cl}{metric_row['NET_REV']}-{cl}{metric_row['NIE']}"
-                elif mid == "PTI":
-                    cell.value = f"={cl}{metric_row['PPNR']}-{cl}{metric_row['PCL']}"
-                elif mid == "NET_INC":
-                    cell.value = f"={cl}{metric_row['PTI']}-{cl}{metric_row['TAX']}"
-                elif mid == "EFF_RATIO":
-                    cell.value = f"={cl}{metric_row['NIE']}/{cl}{metric_row['NET_REV']}"
-                cell.font = (
-                    FONT_FORMULA_BOLD
-                    if mid in ("NET_REV", "PPNR", "PTI", "NET_INC")
-                    else FONT_FORMULA
-                )
-            cell.number_format = num_fmt
-            cell.border = BORDER_TOTAL if mid in ("NET_REV", "PPNR", "NET_INC") else BORDER_DATA
 
-        # Populate annual SUMs
-        for a_i, (ann_label, idxs) in enumerate(annual_groups):
+            if kind == "input":
+                src = {"REP_NET_REV": "NET_REV", "REP_PTI": "PTI", "REP_NET_INC": "NET_INC"}.get(mid, mid)
+                cell.value = float(getattr(q, src))
+                cell.font = FONT_INPUT
+            elif kind.startswith("sig_"):
+                sig_m = kind.split("_", 1)[1]
+                cell.value = sig_map.get((p_str, sig_m), 0.0)
+                cell.font = FONT_INPUT
+            elif kind.startswith("macro_"):
+                m_attr = kind.split("_", 1)[1]
+                m_row = macro_by_qtr.get(q_ym)
+                cell.value = float(getattr(m_row, m_attr)) if m_row is not None else 0.0
+                cell.font = FONT_INPUT
+            elif kind == "formula":
+                exprs = {
+                    "NET_REV": f"={cl}{metric_row['NII']}+{cl}{metric_row['NIR']}",
+                    "NIE_OTHER": f"={cl}{metric_row['NIE']}-{cl}{metric_row['NIE_COMP']}",
+                    "PPNR": f"={cl}{metric_row['NET_REV']}-{cl}{metric_row['NIE']}",
+                    "PTI": f"={cl}{metric_row['PPNR']}-{cl}{metric_row['PCL']}",
+                    "NET_INC": f"={cl}{metric_row['PTI']}-{cl}{metric_row['TAX']}",
+                    "EFF_RATIO": f"={cl}{metric_row['NIE']}/{cl}{metric_row['NET_REV']}",
+                }
+                cell.value = exprs[mid]
+                cell.font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
+            elif kind.startswith("core_eq_"):
+                src_m = kind.replace("core_eq_", "")
+                cell.value = f"={cl}{metric_row[src_m]}"
+                cell.font = FONT_FORMULA
+            elif kind.startswith("core_sub_"):
+                _, _, base_m, sig_id = kind.split("_", 3)
+                cell.value = f"={cl}{metric_row[base_m]}-{cl}{metric_row[sig_id]}"
+                cell.font = FONT_FORMULA
+            else:
+                core_exprs = {
+                    "core_rev": f"={cl}{metric_row['CORE_NII']}+{cl}{metric_row['CORE_NIR']}",
+                    "core_nie_oth": f"={cl}{metric_row['CORE_NIE']}-{cl}{metric_row['CORE_NIE_COMP']}",
+                    "core_ppnr": f"={cl}{metric_row['CORE_NET_REV']}-{cl}{metric_row['CORE_NIE']}",
+                    "core_pti": f"={cl}{metric_row['CORE_PPNR']}-{cl}{metric_row['CORE_PCL']}",
+                    "core_tax": f"={cl}{metric_row['CORE_PTI']}*MIN(0.25,MAX(0.18,{cl}{metric_row['TAX']}/{cl}{metric_row['PTI']}))",
+                    "core_ni": f"={cl}{metric_row['CORE_PTI']}-{cl}{metric_row['CORE_TAX']}",
+                }
+                cell.value = core_exprs[kind]
+                cell.font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
+
+            cell.number_format = num_fmt
+            cell.border = BORDER_TOTAL if bold else BORDER_DATA
+
+        for a_i, (_ann_label, idxs) in enumerate(annual_groups):
             c = 3 + len(quarters) + a_i
             cl = get_column_letter(c)
-            first_q_cl = q_col_letters[idxs[0]]
-            last_q_cl = q_col_letters[idxs[-1]]
+            c1, c2 = q_col_letters[idxs[0]], q_col_letters[idxs[-1]]
             cell = ws.cell(row=r, column=c)
             if mid == "EFF_RATIO":
                 cell.value = f"={cl}{metric_row['NIE']}/{cl}{metric_row['NET_REV']}"
+            elif kind.startswith("macro_"):
+                cell.value = f"=AVERAGE({c1}{r}:{c2}{r})"
             else:
-                cell.value = f"=SUM({first_q_cl}{r}:{last_q_cl}{r})"
-            cell.font = FONT_FORMULA_BOLD if mid in ("NET_REV", "PPNR", "PTI", "NET_INC") else FONT_FORMULA
+                cell.value = f"=SUM({c1}{r}:{c2}{r})"
+            cell.font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
             cell.number_format = num_fmt
             cell.fill = FILL_TOTAL
-            cell.border = BORDER_TOTAL if mid in ("NET_REV", "PPNR", "NET_INC") else BORDER_DATA
+            cell.border = BORDER_TOTAL if bold else BORDER_DATA
 
     _auto_fit_columns(ws)
     return {**col_map, **{f"ROW_{k}": str(v) for k, v in metric_row.items()}}
 
 
-def _build_drivers_tab(wb: openpyxl.Workbook, data: dict) -> dict[str, str]:
-    """Build 03_Drivers_Assumptions with scenario switch and labeled parameter cells."""
+def _build_drivers_tab(
+    wb: openpyxl.Workbook, hist_map: dict[str, str], naive_fy25: dict[str, float]
+) -> dict[str, str]:
+    """Build 03_Drivers_Assumptions with live formula anchors linking to 02_Historical_Actuals."""
     ws = wb.create_sheet("03_Drivers_Assumptions")
     ws.freeze_panes = "A4"
 
-    ws["A1"] = "Model Drivers, Scenario Switch & Point-in-Time Governance"
+    ws["A1"] = "Model Drivers, Scenario Switch & Live PiT Calibration Anchors"
     ws["A1"].font = FONT_TITLE
-    ws["A2"] = "Blue = Editable Input / Macro Anchor, Black = Formula. All forecast formulas reference these cells."
+    ws["A2"] = "Blue = Editable Scenario Parameters, Green = Live Cross-Sheet Links to 02_Historical_Actuals."
     ws["A2"].font = FONT_SUBTITLE
 
-    # Scenario switch
     ws["B4"] = "Active Scenario Selector"
     ws["B4"].font = FONT_SECTION
     ws["C4"] = "BASE"
@@ -264,20 +347,18 @@ def _build_drivers_tab(wb: openpyxl.Workbook, data: dict) -> dict[str, str]:
     ws["D4"] = "Valid options: BASE, BULL, BEAR"
     ws["D4"].font = FONT_SUBTITLE
 
-    # Scenario parameter table (rows 6..18)
-    headers = ["Parameter", "BASE", "BULL", "BEAR", "Active (Formula)", "Notes"]
-    for idx, h in enumerate(headers, start=1):
+    for idx, h in enumerate(["Parameter", "BASE", "BULL", "BEAR", "Active (Formula)", "Notes"], start=1):
         ws.cell(row=6, column=idx, value=h)
     _style_header_row(ws, 6, 1, 6)
 
     param_rows = [
-        ("Deposit Beta (Pass-Through)", "deposit_beta", FMT_DEC, "Share of rate change passed to deposits"),
+        ("Deposit Beta (Pass-Through)", "deposit_beta", FMT_DEC, "BEAR=0.25 sticky floor amplifies rate-cut drag"),
         ("NII Rate Sensitivity / 100 bps", "nii_rate_sens_per_pp", FMT_DEC, "NII sensitivity per 1.00 pp unhedged rate move"),
         ("Scenario Rate Shift (pp)", "rate_shift_pp", FMT_DEC, "Incremental Fed Funds shock vs. PiT anchor"),
-        ("NIR Growth Factor", "nir_growth", FMT_DEC, "Macro/activity multiplier on seasonal NIR"),
+        ("NIR Growth Factor", "nir_growth", FMT_DEC, "Macro/activity multiplier on seasonal Core NIR"),
         ("Wage Inflation Factor", "wage_inflation", FMT_DEC, "Base compensation inflation multiplier"),
-        ("Other Expense Inflation Factor", "other_exp_inflation", FMT_DEC, "Non-comp sticky expense inflation"),
-        ("Unemployment Shift (pp)", "unrate_shift_pp", FMT_DEC, "Scenario unemployment delta"),
+        ("Other Expense Inflation Factor", "other_exp_inflation", FMT_DEC, "Core non-comp expense inflation"),
+        ("Unemployment Shift (pp)", "unrate_shift_pp", FMT_DEC, "Scenario unemployment delta added to ALFRED trend"),
     ]
 
     refs: dict[str, str] = {"ACTIVE_SCEN": "03_Drivers_Assumptions!$C$4"}
@@ -289,24 +370,20 @@ def _build_drivers_tab(wb: openpyxl.Workbook, data: dict) -> dict[str, str]:
             c.font = FONT_INPUT
             c.number_format = fmt
             refs[f"{attr}_{scen_name}"] = f"03_Drivers_Assumptions!${get_column_letter(col_i)}${r}"
-        act_cell = ws.cell(
-            row=r,
-            column=5,
-            value=f"=INDEX(B{r}:D{r},1,MATCH($C$4,$B$6:$D$6,0))",
-        )
+        act_cell = ws.cell(row=r, column=5, value=f"=INDEX(B{r}:D{r},1,MATCH($C$4,$B$6:$D$6,0))")
         act_cell.font = FONT_FORMULA_BOLD
         act_cell.number_format = fmt
         act_cell.fill = FILL_TOTAL
         ws.cell(row=r, column=6, value=note).font = FONT_SUBTITLE
         refs[f"{attr}_ACTIVE"] = f"03_Drivers_Assumptions!$E${r}"
 
-    # Shared structural constants (rows 15..19)
     constants = [
         ("PCL Unrate Multiplier", 0.35, FMT_DEC, "PCL sensitivity per 1.00 pp UNRATE shift", "PCL_MULT"),
         ("PCL Multiplier Floor", 0.75, FMT_DEC, "Minimum credit provision stress floor", "PCL_FLOOR"),
         ("Comp Blend Weight (Revenue-Linked)", 0.50, FMT_PCT, "50% revenue-linked comp / 50% wage-inflated base", "COMP_BLEND"),
         ("Effective Tax Rate Floor", 0.18, FMT_PCT, "Minimum effective tax rate", "TAX_FLOOR"),
         ("Effective Tax Rate Cap", 0.25, FMT_PCT, "Maximum effective tax rate", "TAX_CAP"),
+        ("Term Spread NII Sensitivity", 0.015, FMT_DEC, "NII reinvestment uplift per 100 bps DGS10-DFF spread", "TERM_SENS"),
     ]
     for i, (label, val, fmt, note, key) in enumerate(constants):
         r = 15 + i
@@ -317,57 +394,89 @@ def _build_drivers_tab(wb: openpyxl.Workbook, data: dict) -> dict[str, str]:
         ws.cell(row=r, column=6, value=note).font = FONT_SUBTITLE
         refs[key] = f"03_Drivers_Assumptions!$B${r}"
 
-    # PiT Run Calibration Anchors (rows 21..36)
-    ws["A21"] = "Point-in-Time Run Anchors (Strictly Isolated by Cutoff Date)"
-    ws["A21"].font = FONT_SECTION
+    # Live PiT Calibration Anchors (rows 22..38) — ALL FORMULAS linking to 02_Historical_Actuals!
+    ws["A22"] = "Live Point-in-Time Core Calibration Anchors (Formulas Linking to 02_Historical_Actuals)"
+    ws["A22"].font = FONT_SECTION
     for idx, h in enumerate(["Anchor / Metric", "FY25_BLIND_BACKTEST", "FY26_9P3_ROLLING", "Notes"], start=1):
-        ws.cell(row=22, column=idx, value=h)
-    _style_header_row(ws, 22, 1, 4, fill=FILL_SUBHEADER)
+        ws.cell(row=23, column=idx, value=h)
+    _style_header_row(ws, 23, 1, 4, fill=FILL_SUBHEADER)
 
-    pit24_t4 = data["pit24"].tail(4)
-    pit26_t4 = data["pit26"].tail(4)
+    # Quarter column ranges on 02_Historical_Actuals:
+    # FY25 cutoff (2024-12-31): trailing 4Q = Q4'23..Q3'24 (2023-12-31 .. 2024-09-30); history = Q1'22..Q3'24
+    # FY26 cutoff (2026-10-31): trailing 4Q = Q3'25..Q2'26 (2025-09-30 .. 2026-06-30); history = Q1'22..Q2'26
+    c25_t1, c25_t4 = hist_map["2023-12-31"], hist_map["2024-09-30"]
+    c26_t1, c26_t4 = hist_map["2025-09-30"], hist_map["2026-06-30"]
+    h25_1, h25_n = hist_map["2022-03-31"], hist_map["2024-09-30"]
+    h26_1, h26_n = hist_map["2022-03-31"], hist_map["2026-06-30"]
 
-    anchor_rows = [
-        ("PiT Cutoff Date", date(2024, 12, 31), date(2026, 10, 31), "Q3 FY26 actual (filed 2026-11-03, 3 days after cutoff) used strictly for 9M baseline", "yyyy-mm-dd", "CUTOFF"),
-        ("Trailing 4Q Base NII ($M)", float(pit24_t4["NII"].mean()), float(pit26_t4["NII"].mean()), "Trailing 4Q mean from respective PiT view", FMT_CCY, "BASE_NII"),
-        ("Trailing 4Q Base NIR ($M)", float(pit24_t4["NIR"].mean()), float(pit26_t4["NIR"].mean()), "Trailing 4Q mean from respective PiT view", FMT_CCY, "BASE_NIR"),
-        ("Trailing 4Q Base Comp ($M)", float(pit24_t4["NIE_COMP"].mean()), float(pit26_t4["NIE_COMP"].mean()), "Trailing 4Q mean from respective PiT view", FMT_CCY, "BASE_COMP"),
-        ("Trailing 4Q Base Other NIE ($M)", float(pit24_t4["NIE_OTHER"].mean()), float(pit26_t4["NIE_OTHER"].mean()), "Trailing 4Q mean from respective PiT view", FMT_CCY, "BASE_OTHER"),
-        ("Trailing 4Q Base PCL ($M)", float(pit24_t4["PCL"].mean()), float(pit26_t4["PCL"].mean()), "Trailing 4Q mean from respective PiT view", FMT_CCY, "BASE_PCL"),
-        ("Trailing 4Q Comp Ratio", float(pit24_t4["NIE_COMP"].sum() / pit24_t4["NET_REV"].sum()), float(pit26_t4["NIE_COMP"].sum() / pit26_t4["NET_REV"].sum()), "SUM(NIE_COMP)/SUM(NET_REV) over trailing 4Q", FMT_PCT, "COMP_RATIO"),
-        ("Trailing 4Q Effective Tax Rate (Raw)", float(pit24_t4["TAX"].sum() / pit24_t4["PTI"].sum()), float(pit26_t4["TAX"].sum() / pit26_t4["PTI"].sum()), "Clipped between Tax Floor & Tax Cap in model", FMT_PCT, "TAX_RAW"),
-        ("FRED DFF Delta (pp)", float(data["macro24"]["dff_delta_pp"]), float(data["macro26"]["dff_delta_pp"]), "Latest quarter avg DFF minus trailing 4Q avg DFF", FMT_DEC, "DFF_DELTA"),
-        ("NIR Seasonal Weight Q1", float(data["nir_w24"][1]), float(data["nir_w26"][1]), "Normalized historical Q1 NIR share", FMT_DEC, "NIR_W1"),
-        ("NIR Seasonal Weight Q2", float(data["nir_w24"][2]), float(data["nir_w26"][2]), "Normalized historical Q2 NIR share", FMT_DEC, "NIR_W2"),
-        ("NIR Seasonal Weight Q3", float(data["nir_w24"][3]), float(data["nir_w26"][3]), "Normalized historical Q3 NIR share", FMT_DEC, "NIR_W3"),
-        ("NIR Seasonal Weight Q4", float(data["nir_w24"][4]), float(data["nir_w26"][4]), "Normalized historical Q4 NIR share", FMT_DEC, "NIR_W4"),
+    def _r(m: str) -> str:
+        return hist_map[f"ROW_{m}"]
+
+    def _q_avg(m: str, cols: list[str]) -> str:
+        parts = [f"'02_Historical_Actuals'!{c}{_r(m)}" for c in cols]
+        return f"AVERAGE({','.join(parts)})"
+
+    q1_25_cols = [hist_map[p] for p in ("2022-03-31", "2023-03-31", "2024-03-31")]
+    q2_25_cols = [hist_map[p] for p in ("2022-06-30", "2023-06-30", "2024-06-30")]
+    q3_25_cols = [hist_map[p] for p in ("2022-09-30", "2023-09-30", "2024-09-30")]
+    q4_25_cols = [hist_map[p] for p in ("2022-12-31", "2023-12-31")]
+
+    q1_26_cols = [hist_map[p] for p in ("2022-03-31", "2023-03-31", "2024-03-31", "2025-03-31", "2026-03-31")]
+    q2_26_cols = [hist_map[p] for p in ("2022-06-30", "2023-06-30", "2024-06-30", "2025-06-30", "2026-06-30")]
+    q3_26_cols = [hist_map[p] for p in ("2022-09-30", "2023-09-30", "2024-09-30", "2025-09-30")]
+    q4_26_cols = [hist_map[p] for p in ("2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31")]
+
+    # Cutoff dates row 24 (proper dates)
+    ws.cell(row=24, column=1, value="PiT Cutoff Date").font = FONT_FORMULA
+    for col_i, dt_v in ((2, date(2024, 12, 31)), (3, date(2026, 10, 31))):
+        c = ws.cell(row=24, column=col_i, value=dt_v)
+        c.font = FONT_INPUT
+        c.number_format = "yyyy-mm-dd"
+    ws.cell(row=24, column=4, value="Q3 FY26 actual (filed 2026-11-03) used strictly for 9M baseline").font = FONT_SUBTITLE
+
+    live_anchors = [
+        ("Trailing 4Q Core NII ($M)", f"=AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_NII')}:{c25_t4}{_r('CORE_NII')})", f"=AVERAGE('02_Historical_Actuals'!{c26_t1}{_r('CORE_NII')}:{c26_t4}{_r('CORE_NII')})", FMT_CCY, "BASE_NII"),
+        ("Trailing 4Q Core NIR ($M)", f"=AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_NIR')}:{c25_t4}{_r('CORE_NIR')})", f"=AVERAGE('02_Historical_Actuals'!{c26_t1}{_r('CORE_NIR')}:{c26_t4}{_r('CORE_NIR')})", FMT_CCY, "BASE_NIR"),
+        ("Trailing 4Q Core Comp ($M)", f"=AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_NIE_COMP')}:{c25_t4}{_r('CORE_NIE_COMP')})", f"=AVERAGE('02_Historical_Actuals'!{c26_t1}{_r('CORE_NIE_COMP')}:{c26_t4}{_r('CORE_NIE_COMP')})", FMT_CCY, "BASE_COMP"),
+        ("Trailing 4Q Core Other NIE ($M)", f"=AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_NIE_OTHER')}:{c25_t4}{_r('CORE_NIE_OTHER')})", f"=AVERAGE('02_Historical_Actuals'!{c26_t1}{_r('CORE_NIE_OTHER')}:{c26_t4}{_r('CORE_NIE_OTHER')})", FMT_CCY, "BASE_OTHER"),
+        ("Trailing 4Q Core PCL ($M)", f"=AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_PCL')}:{c25_t4}{_r('CORE_PCL')})", f"=AVERAGE('02_Historical_Actuals'!{c26_t1}{_r('CORE_PCL')}:{c26_t4}{_r('CORE_PCL')})", FMT_CCY, "BASE_PCL"),
+        ("Trailing 4Q Core Comp Ratio", f"=SUM('02_Historical_Actuals'!{c25_t1}{_r('CORE_NIE_COMP')}:{c25_t4}{_r('CORE_NIE_COMP')})/SUM('02_Historical_Actuals'!{c25_t1}{_r('CORE_NET_REV')}:{c25_t4}{_r('CORE_NET_REV')})", f"=SUM('02_Historical_Actuals'!{c26_t1}{_r('CORE_NIE_COMP')}:{c26_t4}{_r('CORE_NIE_COMP')})/SUM('02_Historical_Actuals'!{c26_t1}{_r('CORE_NET_REV')}:{c26_t4}{_r('CORE_NET_REV')})", FMT_PCT, "COMP_RATIO"),
+        ("Trailing 4Q Effective Tax Rate", f"=SUM('02_Historical_Actuals'!{c25_t1}{_r('CORE_TAX')}:{c25_t4}{_r('CORE_TAX')})/SUM('02_Historical_Actuals'!{c25_t1}{_r('CORE_PTI')}:{c25_t4}{_r('CORE_PTI')})", f"=SUM('02_Historical_Actuals'!{c26_t1}{_r('CORE_TAX')}:{c26_t4}{_r('CORE_TAX')})/SUM('02_Historical_Actuals'!{c26_t1}{_r('CORE_PTI')}:{c26_t4}{_r('CORE_PTI')})", FMT_PCT, "TAX_RAW"),
+        ("ALFRED DFF Delta (pp)", f"='02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_DFF')}-AVERAGE('02_Historical_Actuals'!{hist_map['2024-03-31']}{_r('MAC_DFF')}:{hist_map['2024-12-31']}{_r('MAC_DFF')})", f"='02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_DFF')}-AVERAGE('02_Historical_Actuals'!{hist_map['2025-12-31']}{_r('MAC_DFF')}:{hist_map['2026-09-30']}{_r('MAC_DFF')})", FMT_DEC, "DFF_DELTA"),
+        ("ALFRED Term Spread (DGS10 - DFF, pp)", f"='02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_DGS10')}-'02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_DFF')}", f"='02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_DGS10')}-'02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_DFF')}", FMT_DEC, "TERM_SPREAD"),
+        ("ALFRED UNRATE Delta (pp)", f"='02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_UNRATE')}-AVERAGE('02_Historical_Actuals'!{hist_map['2024-03-31']}{_r('MAC_UNRATE')}:{hist_map['2024-12-31']}{_r('MAC_UNRATE')})", f"='02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_UNRATE')}-AVERAGE('02_Historical_Actuals'!{hist_map['2025-12-31']}{_r('MAC_UNRATE')}:{hist_map['2026-09-30']}{_r('MAC_UNRATE')})", FMT_DEC, "UNRATE_DELTA"),
+        ("Core NIR Seasonal Weight Q1", f"={_q_avg('CORE_NIR', q1_25_cols)}/AVERAGE('02_Historical_Actuals'!{h25_1}{_r('CORE_NIR')}:{h25_n}{_r('CORE_NIR')})", f"={_q_avg('CORE_NIR', q1_26_cols)}/AVERAGE('02_Historical_Actuals'!{h26_1}{_r('CORE_NIR')}:{h26_n}{_r('CORE_NIR')})", FMT_DEC, "NIR_W1"),
+        ("Core NIR Seasonal Weight Q2", f"={_q_avg('CORE_NIR', q2_25_cols)}/AVERAGE('02_Historical_Actuals'!{h25_1}{_r('CORE_NIR')}:{h25_n}{_r('CORE_NIR')})", f"={_q_avg('CORE_NIR', q2_26_cols)}/AVERAGE('02_Historical_Actuals'!{h26_1}{_r('CORE_NIR')}:{h26_n}{_r('CORE_NIR')})", FMT_DEC, "NIR_W2"),
+        ("Core NIR Seasonal Weight Q3", f"={_q_avg('CORE_NIR', q3_25_cols)}/AVERAGE('02_Historical_Actuals'!{h25_1}{_r('CORE_NIR')}:{h25_n}{_r('CORE_NIR')})", f"={_q_avg('CORE_NIR', q3_26_cols)}/AVERAGE('02_Historical_Actuals'!{h26_1}{_r('CORE_NIR')}:{h26_n}{_r('CORE_NIR')})", FMT_DEC, "NIR_W3"),
+        ("Core NIR Seasonal Weight Q4", f"={_q_avg('CORE_NIR', q4_25_cols)}/AVERAGE('02_Historical_Actuals'!{h25_1}{_r('CORE_NIR')}:{h25_n}{_r('CORE_NIR')})", f"={_q_avg('CORE_NIR', q4_26_cols)}/AVERAGE('02_Historical_Actuals'!{h26_1}{_r('CORE_NIR')}:{h26_n}{_r('CORE_NIR')})", FMT_DEC, "NIR_W4"),
     ]
 
-    for i, (label, v25, v26, note, fmt, key) in enumerate(anchor_rows):
-        r = 23 + i
+    for i, (label, expr25, expr26, fmt, key) in enumerate(live_anchors):
+        r = 25 + i
         ws.cell(row=r, column=1, value=label).font = FONT_FORMULA
-        c25 = ws.cell(row=r, column=2, value=v25)
-        c26 = ws.cell(row=r, column=3, value=v26)
+        c25 = ws.cell(row=r, column=2, value=expr25)
+        c26 = ws.cell(row=r, column=3, value=expr26)
         for c in (c25, c26):
-            c.font = FONT_INPUT
-            if fmt:
-                c.number_format = fmt
-        ws.cell(row=r, column=4, value=note).font = FONT_SUBTITLE
+            c.font = FONT_LINK
+            c.number_format = fmt
+        ws.cell(row=r, column=4, value="Live formula referencing 02_Historical_Actuals").font = FONT_SUBTITLE
         refs[f"{key}_25"] = f"03_Drivers_Assumptions!$B${r}"
         refs[f"{key}_26"] = f"03_Drivers_Assumptions!$C${r}"
+
+    # Naive Benchmark Reference (FY25 Trailing-4Q Core Persistence)
+    r_naive = 40
+    ws.cell(row=r_naive, column=1, value="FY25 Naive Persistence Benchmark (4x Trailing 4Q Core NI)").font = FONT_FORMULA_BOLD
+    c_n = ws.cell(row=r_naive, column=2, value=f"=4*AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_NET_INC')}:{c25_t4}{_r('CORE_NET_INC')})")
+    c_n.font = FONT_LINK_BOLD
+    c_n.number_format = FMT_CCY
+    refs["NAIVE_FY25_NI"] = f"03_Drivers_Assumptions!$B${r_naive}"
 
     _auto_fit_columns(ws)
     return refs
 
 
 def _write_forecast_column(
-    ws,
-    col: int,
-    row_map: dict[str, int],
-    refs: dict[str, str],
-    run_suffix: str,
-    q_num: int,
-    scen_suffix: str,
+    ws, col: int, row_map: dict[str, int], refs: dict[str, str], run_suffix: str, q_num: int, scen_suffix: str
 ) -> None:
     """Populate one quarterly forecast column using live Excel driver formulas."""
     cl = get_column_letter(col)
@@ -394,19 +503,18 @@ def _write_forecast_column(
     comp_ratio = refs[f"COMP_RATIO_{run_suffix}"]
     tax_raw = refs[f"TAX_RAW_{run_suffix}"]
     dff_delta = refs[f"DFF_DELTA_{run_suffix}"]
+    term_sp = refs[f"TERM_SPREAD_{run_suffix}"]
+    unrate_d = refs[f"UNRATE_DELTA_{run_suffix}"]
     nir_w = refs[f"NIR_W{q_num}_{run_suffix}"]
 
-    _set("NII", f"={base_nii}*(1+{sens}*({dff_delta}+{rshift})*(1-{beta}))")
+    _set("NII", f"={base_nii}*(1+{sens}*({dff_delta}+{rshift})*(1-{beta})+{refs['TERM_SENS']}*{term_sp})")
     _set("NIR", f"={base_nir}*{nir_w}*{nir_g}")
     _set("NET_REV", f"={cl}{row_map['NII']}+{cl}{row_map['NIR']}", bold=True)
-    _set(
-        "NIE_COMP",
-        f"={refs['COMP_BLEND']}*({cl}{row_map['NET_REV']}*{comp_ratio})+(1-{refs['COMP_BLEND']})*({base_comp}*{wage_i})",
-    )
+    _set("NIE_COMP", f"={refs['COMP_BLEND']}*({cl}{row_map['NET_REV']}*{comp_ratio})+(1-{refs['COMP_BLEND']})*({base_comp}*{wage_i})")
     _set("NIE_OTHER", f"={base_oth}*{oth_i}")
     _set("NIE", f"={cl}{row_map['NIE_COMP']}+{cl}{row_map['NIE_OTHER']}", bold=True)
     _set("PPNR", f"={cl}{row_map['NET_REV']}-{cl}{row_map['NIE']}", bold=True)
-    _set("PCL", f"={base_pcl}*MAX({refs['PCL_FLOOR']},1+{refs['PCL_MULT']}*{ushift})")
+    _set("PCL", f"={base_pcl}*MAX({refs['PCL_FLOOR']},1+{refs['PCL_MULT']}*({unrate_d}+{ushift}))")
     _set("PTI", f"={cl}{row_map['PPNR']}-{cl}{row_map['PCL']}", bold=True)
     _set("TAX", f"={cl}{row_map['PTI']}*MIN({refs['TAX_CAP']},MAX({refs['TAX_FLOOR']},{tax_raw}))")
     _set("NET_INC", f"={cl}{row_map['PTI']}-{cl}{row_map['TAX']}", bold=True)
@@ -416,16 +524,15 @@ def _write_forecast_column(
 def _build_forecast_tab(
     wb: openpyxl.Workbook, hist_map: dict[str, str], refs: dict[str, str]
 ) -> dict[str, str]:
-    """Build 04_Model_Forecast with live driver formulas and scenario comparison."""
+    """Build 04_Model_Forecast with live Core driver formulas and scenario matrix."""
     ws = wb.create_sheet("04_Model_Forecast")
     ws.freeze_panes = "C5"
 
-    ws["A1"] = "JPMorgan Chase — Bottom-Up FP&A Forecast (FY25 Blind Backtest & FY26 9+3)"
+    ws["A1"] = "JPMorgan Chase — Bottom-Up Core FP&A Forecast (FY25 Pseudo-OOS & FY26 9+3)"
     ws["A1"].font = FONT_TITLE
     ws["A2"] = "All forecast lines, subtotals, and ratios are live Excel formulas referencing 03_Drivers_Assumptions."
     ws["A2"].font = FONT_SUBTITLE
 
-    # Block 1: Active Scenario P&L (Cols C..L)
     cols_b1 = [
         ("Q1 '25 Fcst", "FY25", 1, "25", "ACTIVE"),
         ("Q2 '25 Fcst", "FY25", 2, "25", "ACTIVE"),
@@ -460,7 +567,7 @@ def _build_forecast_tab(
         ("EFF_RATIO", "Efficiency Ratio", FMT_PCT, False),
     ]
     row_map: dict[str, int] = {}
-    for i, (mid, label, fmt, bold) in enumerate(line_items):
+    for i, (mid, label, _fmt, bold) in enumerate(line_items):
         r = 5 + i
         row_map[mid] = r
         ws.cell(row=r, column=1, value=mid).font = FONT_FORMULA
@@ -477,34 +584,27 @@ def _build_forecast_tab(
             for mid, _lbl, fmt, bold in line_items:
                 r = row_map[mid]
                 h_row = hist_map[f"ROW_{mid}"]
-                cell = ws.cell(
-                    row=r,
-                    column=idx,
-                    value=f"='02_Historical_Actuals'!{h_col}{h_row}",
-                )
+                cell = ws.cell(row=r, column=idx, value=f"='02_Historical_Actuals'!{h_col}{h_row}")
                 cell.font = FONT_LINK_BOLD if bold else FONT_LINK
                 cell.number_format = fmt
                 cell.border = BORDER_TOTAL if mid in ("NET_REV", "PPNR", "NET_INC") else BORDER_DATA
         elif kind == "SUM":
-            c1 = get_column_letter(arg1)
-            c2 = get_column_letter(arg2)
+            c1, c2 = get_column_letter(arg1), get_column_letter(arg2)
             for mid, _lbl, fmt, bold in line_items:
                 r = row_map[mid]
                 cell = ws.cell(row=r, column=idx)
-                if mid == "EFF_RATIO":
-                    cell.value = f"={cl}{row_map['NIE']}/{cl}{row_map['NET_REV']}"
-                else:
-                    cell.value = f"=SUM({c1}{r}:{c2}{r})"
+                cell.value = (
+                    f"={cl}{row_map['NIE']}/{cl}{row_map['NET_REV']}"
+                    if mid == "EFF_RATIO"
+                    else f"=SUM({c1}{r}:{c2}{r})"
+                )
                 cell.font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
                 cell.number_format = fmt
                 cell.fill = FILL_TOTAL
                 cell.border = BORDER_TOTAL if mid in ("NET_REV", "PPNR", "NET_INC") else BORDER_DATA
 
-    # Block 2: Fixed BASE / BULL / BEAR Quarterly & Full-Year Engine (rows 20..33)
-    # Ensures BASE bridge & Exec Summary scenario range remain invariant to active switch
     ws["A19"] = "Scenario Matrix (Fixed BASE / BULL / BEAR — Feeds Exec Summary & Variance Bridge)"
     ws["A19"].font = FONT_SECTION
-
     cols_b2 = [
         ("FY25 Q1 BASE", "FY25", 1, "25", "BASE"),
         ("FY25 Q2 BASE", "FY25", 2, "25", "BASE"),
@@ -525,23 +625,20 @@ def _build_forecast_tab(
     _style_header_row(ws, 20, 1, 2 + len(cols_b2), fill=FILL_SUBHEADER)
 
     b2_row_map: dict[str, int] = {}
-    for i, (mid, label, fmt, bold) in enumerate(line_items):
+    for i, (mid, label, _fmt, bold) in enumerate(line_items):
         r = 21 + i
         b2_row_map[mid] = r
         ws.cell(row=r, column=1, value=mid).font = FONT_FORMULA
         ws.cell(row=r, column=2, value=label).font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
 
-    q1_26_cl = out_refs["Q1 '26 Act"]
-    q3_26_cl = out_refs["Q3 '26 Act"]
-
+    q1_26_cl, q3_26_cl = out_refs["Q1 '26 Act"], out_refs["Q3 '26 Act"]
     for idx, (hdr, kind, arg1, arg2, scen) in enumerate(cols_b2, start=3):
         cl = get_column_letter(idx)
         out_refs[hdr] = cl
         if kind in ("FY25", "FY26"):
             _write_forecast_column(ws, idx, b2_row_map, refs, arg2, arg1, scen)
         elif kind == "SUM":
-            c1 = get_column_letter(arg1)
-            c2 = get_column_letter(arg2)
+            c1, c2 = get_column_letter(arg1), get_column_letter(arg2)
             for mid, _lbl, fmt, bold in line_items:
                 r = b2_row_map[mid]
                 cell = ws.cell(row=r, column=idx)
@@ -560,10 +657,11 @@ def _build_forecast_tab(
                 r = b2_row_map[mid]
                 r_b1 = row_map[mid]
                 cell = ws.cell(row=r, column=idx)
-                if mid == "EFF_RATIO":
-                    cell.value = f"={cl}{b2_row_map['NIE']}/{cl}{b2_row_map['NET_REV']}"
-                else:
-                    cell.value = f"=SUM({q1_26_cl}{r_b1}:{q3_26_cl}{r_b1})+{q4_cl}{r}"
+                cell.value = (
+                    f"={cl}{b2_row_map['NIE']}/{cl}{b2_row_map['NET_REV']}"
+                    if mid == "EFF_RATIO"
+                    else f"=SUM({q1_26_cl}{r_b1}:{q3_26_cl}{r_b1})+{q4_cl}{r}"
+                )
                 cell.font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
                 cell.number_format = fmt
                 cell.fill = FILL_TOTAL
@@ -581,29 +679,22 @@ def _build_forecast_tab(
 def _build_variance_bridge_tab(
     wb: openpyxl.Workbook, hist_map: dict[str, str], fcst_map: dict[str, str]
 ) -> dict[str, int]:
-    """Build 05_Variance_Bridge with live formulas reconciling FY25 Actual - BASE Forecast."""
+    """Build 05_Variance_Bridge reconciling FY25 Actual - Core BASE Forecast."""
     ws = wb.create_sheet("05_Variance_Bridge")
     ws.freeze_panes = "C5"
 
-    ws["A1"] = "FY25 Blind Backtest (BASE) vs. Actuals — Additive Net Income Variance Bridge ($M)"
+    ws["A1"] = "FY25 Pseudo-OOS Backtest (Core BASE) vs. Reported Actuals — Variance Bridge ($M)"
     ws["A1"].font = FONT_TITLE
-    ws["A2"] = "Green = Cross-Sheet Link, Black = Formula. Bridge decomposes (Actual - Forecast) Net Income."
+    ws["A2"] = "Green = Cross-Sheet Link, Black = Formula. Decomposes (Reported Actual - Core Forecast) Net Income."
     ws["A2"].font = FONT_SUBTITLE
 
-    headers = ["Code", "Section / Component", "Q1 '25", "Q2 '25", "Q3 '25", "Q4 '25", "FY25 Total"]
-    for idx, h in enumerate(headers, start=1):
+    for idx, h in enumerate(["Code", "Section / Component", "Q1 '25", "Q2 '25", "Q3 '25", "Q4 '25", "FY25 Total"], start=1):
         ws.cell(row=4, column=idx, value=h)
     _style_header_row(ws, 4, 1, 7)
 
     fy25_periods = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"]
-    fcst_cols = [
-        fcst_map["FY25 Q1 BASE"],
-        fcst_map["FY25 Q2 BASE"],
-        fcst_map["FY25 Q3 BASE"],
-        fcst_map["FY25 Q4 BASE"],
-    ]
+    fcst_cols = [fcst_map[f"FY25 Q{i} BASE"] for i in range(1, 5)]
     act_cols = [hist_map[p] for p in fy25_periods]
-
     bridge_metrics = ["NII", "NIR", "NIE_COMP", "NIE_OTHER", "PCL", "TAX", "NET_INC"]
     row_tracker: dict[str, int] = {}
 
@@ -628,10 +719,9 @@ def _build_variance_bridge_tab(
             r += 1
         return r + 1
 
-    r = _populate_block(5, "A. FY25 Blind Backtest Forecast (BASE)", "04_Model_Forecast", fcst_cols, "B2_ROW_", "FCST")
+    r = _populate_block(5, "A. FY25 Core Forecast (BASE)", "04_Model_Forecast", fcst_cols, "B2_ROW_", "FCST")
     r = _populate_block(r, "B. FY25 Reported Actuals", "02_Historical_Actuals", act_cols, "ROW_", "ACT")
 
-    # Section C: Additive Net Income Impact Bridge
     ws.cell(row=r, column=2, value="C. Additive Net Income Variance Bridge (Actual - Forecast)").font = FONT_SECTION
     r += 1
     bridge_defs = [
@@ -647,12 +737,10 @@ def _build_variance_bridge_tab(
         row_tracker[code] = r
         ws.cell(row=r, column=1, value=code).font = FONT_FORMULA
         ws.cell(row=r, column=2, value=label).font = FONT_FORMULA
-        ar = row_tracker[f"ACT_{mid}"]
-        fr = row_tracker[f"FCST_{mid}"]
+        ar, fr = row_tracker[f"ACT_{mid}"], row_tracker[f"FCST_{mid}"]
         for c_idx in range(3, 7):
             cl = get_column_letter(c_idx)
-            expr = f"={cl}{ar}-{cl}{fr}" if sign == 1 else f"=-({cl}{ar}-{cl}{fr})"
-            cell = ws.cell(row=r, column=c_idx, value=expr)
+            cell = ws.cell(row=r, column=c_idx, value=f"={cl}{ar}-{cl}{fr}" if sign == 1 else f"=-({cl}{ar}-{cl}{fr})")
             cell.font = FONT_FORMULA
             cell.number_format = FMT_CCY
             cell.border = BORDER_DATA
@@ -664,13 +752,11 @@ def _build_variance_bridge_tab(
         r += 1
     last_bridge_r = r - 1
 
-    # Totals & Reconciliation Check
-    summary_rows = [
+    for code, label, kind in [
         ("TOTAL_BRIDGE", "Total Explained Net Income Variance", "SUM"),
         ("NI_MISS", "Actual - Forecast Net Income", "MISS"),
         ("BRIDGE_DIFF", "Reconciliation Check (Must = 0.0)", "DIFF"),
-    ]
-    for code, label, kind in summary_rows:
+    ]:
         row_tracker[code] = r
         ws.cell(row=r, column=1, value=code).font = FONT_FORMULA_BOLD
         ws.cell(row=r, column=2, value=label).font = FONT_FORMULA_BOLD
@@ -698,20 +784,20 @@ def _build_exec_summary_tab(
     hist_map: dict[str, str],
     fcst_map: dict[str, str],
     bridge_rows: dict[str, int],
+    refs: dict[str, str],
 ) -> None:
-    """Build 01_Exec_Summary (moved to front) with KPI tables and native bar chart."""
+    """Build 01_Exec_Summary with KPI tables, Naive Benchmark comparison, and BarChart."""
     ws = wb.create_sheet("01_Exec_Summary", index=0)
     ws.views.sheetView[0].showGridLines = False
 
-    ws["A1"] = "JPMorgan Chase & Co. — Point-in-Time FP&A Executive Summary ($ Millions)"
+    ws["A1"] = "JPMorgan Chase & Co. — Point-in-Time Core FP&A Executive Summary ($M)"
     ws["A1"].font = FONT_TITLE
-    ws["A2"] = "FY25 Blind Out-of-Sample Backtest (Cutoff 2024-12-31) & FY26 9+3 Rolling Forecast (Cutoff 2026-10-31)"
+    ws["A2"] = "FY25 Pseudo-OOS Backtest (Cutoff 2024-12-31, ex One-Offs) & FY26 9+3 Rolling Forecast (Cutoff 2026-10-31)"
     ws["A2"].font = FONT_SUBTITLE
 
-    # Table 1: FY25 Forecast (BASE) vs Actual
-    ws["A4"] = "1. FY25 Blind Backtest (BASE) vs. Reported Actuals"
+    ws["A4"] = "1. FY25 Core Forecast (BASE) vs. Reported Actuals & Naive Benchmark"
     ws["A4"].font = FONT_SECTION
-    for i, h in enumerate(["Metric", "FY25 Forecast", "FY25 Actual", "Var ($M)", "Var (%)"], start=1):
+    for i, h in enumerate(["Metric", "FY25 Core Fcst", "FY25 Actual", "Var ($M)", "Var (%)"], start=1):
         ws.cell(row=5, column=i, value=h)
     _style_header_row(ws, 5, 1, 5)
 
@@ -727,14 +813,12 @@ def _build_exec_summary_tab(
         ("Net Income", "NET_INC", FMT_CCY),
         ("Efficiency Ratio", "EFF_RATIO", FMT_PCT),
     ]
-    fcst_tot_col = fcst_map["FY25 BASE Total"]
-    act_tot_col = hist_map["FY25"]
+    fcst_tot_col, act_tot_col = fcst_map["FY25 BASE Total"], hist_map["FY25"]
     for idx, (label, mid, fmt) in enumerate(t1_metrics):
         r = 6 + idx
         bold = mid in ("NET_REV", "PPNR", "NET_INC")
         ws.cell(row=r, column=1, value=label).font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
-        f_r = fcst_map[f"B2_ROW_{mid}"]
-        a_r = hist_map[f"ROW_{mid}"]
+        f_r, a_r = fcst_map[f"B2_ROW_{mid}"], hist_map[f"ROW_{mid}"]
         c_f = ws.cell(row=r, column=2, value=f"='04_Model_Forecast'!{fcst_tot_col}{f_r}")
         c_a = ws.cell(row=r, column=3, value=f"='02_Historical_Actuals'!{act_tot_col}{a_r}")
         c_d = ws.cell(row=r, column=4, value=f"=C{r}-B{r}")
@@ -744,51 +828,59 @@ def _build_exec_summary_tab(
             c.number_format = FMT_PCT if c == c_p else fmt
             c.border = BORDER_TOTAL if bold else BORDER_DATA
 
-    # Table 2: FY26 9+3 Scenario Range
-    ws["A18"] = "2. FY26 9+3 Rolling Forecast Range (9M Actual + Q4 Forecast)"
+    # Naive Benchmark row right under Table 1
+    ws.cell(row=16, column=1, value="Naive Trailing-4Q Core NI Benchmark").font = FONT_FORMULA
+    c_nv = ws.cell(row=16, column=2, value=f"={refs['NAIVE_FY25_NI']}")
+    c_nv.font = FONT_LINK
+    c_nv.number_format = FMT_CCY
+    c_na = ws.cell(row=16, column=3, value="=C14")
+    c_na.font = FONT_FORMULA
+    c_na.number_format = FMT_CCY
+    c_nd = ws.cell(row=16, column=4, value="=C16-B16")
+    c_nd.font = FONT_FORMULA
+    c_nd.number_format = FMT_CCY
+    c_np = ws.cell(row=16, column=5, value="=D16/B16")
+    c_np.font = FONT_FORMULA
+    c_np.number_format = FMT_PCT
+
+    ws["A18"] = "2. FY26 9+3 Rolling Forecast Range (9M Actual + Core Q4 Forecast)"
     ws["A18"].font = FONT_SECTION
     for i, h in enumerate(["Metric", "9M FY26 Act", "FY26 BEAR", "FY26 BASE", "FY26 BULL"], start=1):
         ws.cell(row=19, column=i, value=h)
     _style_header_row(ws, 19, 1, 5)
 
-    t2_metrics = [
+    c_9m = hist_map["9M FY26"]
+    c_bear, c_base, c_bull = fcst_map["FY26 9+3 BEAR"], fcst_map["FY26 9+3 BASE"], fcst_map["FY26 9+3 BULL"]
+    for idx, (label, mid, fmt) in enumerate([
         ("Net Revenue", "NET_REV", FMT_CCY),
         ("Total Noninterest Expense", "NIE", FMT_CCY),
         ("PPNR", "PPNR", FMT_CCY),
         ("Provision for Credit Losses", "PCL", FMT_CCY),
         ("Net Income", "NET_INC", FMT_CCY),
         ("Efficiency Ratio", "EFF_RATIO", FMT_PCT),
-    ]
-    c_9m = hist_map["9M FY26"]
-    c_bear = fcst_map["FY26 9+3 BEAR"]
-    c_base = fcst_map["FY26 9+3 BASE"]
-    c_bull = fcst_map["FY26 9+3 BULL"]
-    for idx, (label, mid, fmt) in enumerate(t2_metrics):
+    ]):
         r = 20 + idx
         bold = mid in ("PPNR", "NET_INC")
         ws.cell(row=r, column=1, value=label).font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
-        a_r = hist_map[f"ROW_{mid}"]
-        f_r = fcst_map[f"B2_ROW_{mid}"]
-        vals = [
+        a_r, f_r = hist_map[f"ROW_{mid}"], fcst_map[f"B2_ROW_{mid}"]
+        for col_i, expr in (
             (2, f"='02_Historical_Actuals'!{c_9m}{a_r}"),
             (3, f"='04_Model_Forecast'!{c_bear}{f_r}"),
             (4, f"='04_Model_Forecast'!{c_base}{f_r}"),
             (5, f"='04_Model_Forecast'!{c_bull}{f_r}"),
-        ]
-        for col_i, expr in vals:
+        ):
             cell = ws.cell(row=r, column=col_i, value=expr)
             cell.font = FONT_LINK_BOLD if bold else FONT_LINK
             cell.number_format = fmt
             cell.border = BORDER_TOTAL if bold else BORDER_DATA
 
-    # Table 3: FY25 Net Income Variance Bridge Summary + Bar Chart
-    ws["A28"] = "3. FY25 Net Income Variance Bridge (Actual - Forecast)"
+    ws["A28"] = "3. FY25 Net Income Variance Bridge (Reported Actual - Core Forecast)"
     ws["A28"].font = FONT_SECTION
     ws.cell(row=29, column=1, value="Bridge Component")
     ws.cell(row=29, column=2, value="Net Income Impact ($M)")
     _style_header_row(ws, 29, 1, 2, fill=FILL_SUBHEADER)
 
-    bridge_items = [
+    for idx, (code, label) in enumerate([
         ("NII_VAR", "NII Variance"),
         ("NIR_VAR", "NIR Variance"),
         ("NIE_COMP_VAR", "Comp Expense Impact"),
@@ -796,8 +888,7 @@ def _build_exec_summary_tab(
         ("PCL_VAR", "PCL Impact"),
         ("TAX_VAR", "Tax Impact"),
         ("TOTAL_BRIDGE", "Total Variance"),
-    ]
-    for idx, (code, label) in enumerate(bridge_items):
+    ]):
         r = 30 + idx
         bold = code == "TOTAL_BRIDGE"
         ws.cell(row=r, column=1, value=label).font = FONT_FORMULA_BOLD if bold else FONT_FORMULA
@@ -811,10 +902,8 @@ def _build_exec_summary_tab(
     chart.title = "FY25 Net Income Variance Bridge ($M)"
     chart.y_axis.title = "$ Millions"
     chart.legend = None
-    data_ref = Reference(ws, min_col=2, min_row=29, max_row=35)
-    cats_ref = Reference(ws, min_col=1, min_row=30, max_row=35)
-    chart.add_data(data_ref, titles_from_data=True)
-    chart.set_categories(cats_ref)
+    chart.add_data(Reference(ws, min_col=2, min_row=29, max_row=35), titles_from_data=True)
+    chart.set_categories(Reference(ws, min_col=1, min_row=30, max_row=35))
     chart.width = 16
     chart.height = 11
     ws.add_chart(chart, "G4")
@@ -823,89 +912,53 @@ def _build_exec_summary_tab(
 
 
 def _build_checks_tab(
-    wb: openpyxl.Workbook,
-    hist,
-    hist_map: dict[str, str],
-    fcst_map: dict[str, str],
-    bridge_rows: dict[str, int],
+    wb: openpyxl.Workbook, hist, hist_map: dict[str, str], fcst_map: dict[str, str], bridge_rows: dict[str, int]
 ) -> None:
-    """Build 06_Checks with live IF(ABS(...)<1.5,'PASS','FAIL') audit formulas."""
+    """Build 06_Checks hardened against #N/A, formula errors, and implausible values."""
     ws = wb.create_sheet("06_Checks")
     ws.freeze_panes = "A5"
 
-    ws["A1"] = "Automated Model Audit & Reconciliation Checks"
+    ws["A1"] = "Automated Model Audit & Plausibility Checks (Hardened)"
     ws["A1"].font = FONT_TITLE
-    ws["A2"] = "Note: Q3 FY26 actuals (filed 2026-11-03, 3 days after 2026-10-31 cutoff) are used strictly for the reported 9M FY26 baseline."
+    ws["A2"] = "Every check requires explicit PASS (ISERROR or implausible values trigger FAIL). Q3 FY26 (filed 2026-11-03) used strictly for 9M baseline."
     ws["A2"].font = FONT_SUBTITLE
 
-    for idx, h in enumerate(["Check Category", "Scope", "Max Abs Residual ($M)", "Status"], start=1):
+    for idx, h in enumerate(["Check Category", "Scope", "Metric / Residual", "Status"], start=1):
         ws.cell(row=4, column=idx, value=h)
     _style_header_row(ws, 4, 1, 4)
 
-    r_net_rev = hist_map["ROW_NET_REV"]
-    r_rep_rev = hist_map["ROW_REP_NET_REV"]
-    r_pti = hist_map["ROW_PTI"]
-    r_rep_pti = hist_map["ROW_REP_PTI"]
-    r_ni = hist_map["ROW_NET_INC"]
-    r_rep_ni = hist_map["ROW_REP_NET_INC"]
+    first_h_col, last_h_col = get_column_letter(3), get_column_letter(3 + len(hist) - 1)
+    r_net_rev, r_rep_rev = hist_map["ROW_NET_REV"], hist_map["ROW_REP_NET_REV"]
+    r_pti, r_rep_pti = hist_map["ROW_PTI"], hist_map["ROW_REP_PTI"]
+    r_ni, r_rep_ni = hist_map["ROW_NET_INC"], hist_map["ROW_REP_NET_INC"]
 
-    first_h_col = get_column_letter(3)
-    last_h_col = get_column_letter(3 + len(hist) - 1)
-
-    checks = [
-        (
-            "Historical GAAP Revenue Tie (Derived vs. SEC Reported)",
-            "FY22 Q1 - FY26 Q3",
-            f"=SUMPRODUCT(ABS('02_Historical_Actuals'!{first_h_col}{r_net_rev}:{last_h_col}{r_net_rev}-'02_Historical_Actuals'!{first_h_col}{r_rep_rev}:{last_h_col}{r_rep_rev}))",
-        ),
-        (
-            "Historical GAAP PTI Tie (Derived vs. SEC Reported)",
-            "FY22 Q1 - FY26 Q3",
-            f"=SUMPRODUCT(ABS('02_Historical_Actuals'!{first_h_col}{r_pti}:{last_h_col}{r_pti}-'02_Historical_Actuals'!{first_h_col}{r_rep_pti}:{last_h_col}{r_rep_pti}))",
-        ),
-        (
-            "Historical GAAP Net Income Tie (Derived vs. SEC Reported)",
-            "FY22 Q1 - FY26 Q3",
-            f"=SUMPRODUCT(ABS('02_Historical_Actuals'!{first_h_col}{r_ni}:{last_h_col}{r_ni}-'02_Historical_Actuals'!{first_h_col}{r_rep_ni}:{last_h_col}{r_rep_ni}))",
-        ),
-        (
-            "Forecast GAAP Revenue Tie (NII + NIR - NET_REV)",
-            "04_Model_Forecast Block 1",
-            f"=SUMPRODUCT(ABS('04_Model_Forecast'!C{fcst_map['B1_ROW_NII']}:L{fcst_map['B1_ROW_NII']}+'04_Model_Forecast'!C{fcst_map['B1_ROW_NIR']}:L{fcst_map['B1_ROW_NIR']}-'04_Model_Forecast'!C{fcst_map['B1_ROW_NET_REV']}:L{fcst_map['B1_ROW_NET_REV']}))",
-        ),
-        (
-            "Forecast GAAP Net Income Tie (PTI - TAX - NET_INC)",
-            "04_Model_Forecast Block 1",
-            f"=SUMPRODUCT(ABS('04_Model_Forecast'!C{fcst_map['B1_ROW_PTI']}:L{fcst_map['B1_ROW_PTI']}-'04_Model_Forecast'!C{fcst_map['B1_ROW_TAX']}:L{fcst_map['B1_ROW_TAX']}-'04_Model_Forecast'!C{fcst_map['B1_ROW_NET_INC']}:L{fcst_map['B1_ROW_NET_INC']}))",
-        ),
-        (
-            "Variance Bridge Quarterly & Full-Year Reconciliation",
-            "05_Variance_Bridge (Q1-Q4 & FY25)",
-            f"=SUMPRODUCT(ABS('05_Variance_Bridge'!C{bridge_rows['BRIDGE_DIFF']}:G{bridge_rows['BRIDGE_DIFF']}))",
-        ),
+    residual_checks = [
+        ("Historical GAAP Revenue Tie", "FY22 Q1 - FY26 Q3", f"=SUMPRODUCT(ABS('02_Historical_Actuals'!{first_h_col}{r_net_rev}:{last_h_col}{r_net_rev}-'02_Historical_Actuals'!{first_h_col}{r_rep_rev}:{last_h_col}{r_rep_rev}))", '<1.5'),
+        ("Historical GAAP PTI Tie", "FY22 Q1 - FY26 Q3", f"=SUMPRODUCT(ABS('02_Historical_Actuals'!{first_h_col}{r_pti}:{last_h_col}{r_pti}-'02_Historical_Actuals'!{first_h_col}{r_rep_pti}:{last_h_col}{r_rep_pti}))", '<1.5'),
+        ("Historical GAAP Net Income Tie", "FY22 Q1 - FY26 Q3", f"=SUMPRODUCT(ABS('02_Historical_Actuals'!{first_h_col}{r_ni}:{last_h_col}{r_ni}-'02_Historical_Actuals'!{first_h_col}{r_rep_ni}:{last_h_col}{r_rep_ni}))", '<1.5'),
+        ("Forecast GAAP Revenue Tie", "04_Model_Forecast Block 1", f"=SUMPRODUCT(ABS('04_Model_Forecast'!C{fcst_map['B1_ROW_NII']}:L{fcst_map['B1_ROW_NII']}+'04_Model_Forecast'!C{fcst_map['B1_ROW_NIR']}:L{fcst_map['B1_ROW_NIR']}-'04_Model_Forecast'!C{fcst_map['B1_ROW_NET_REV']}:L{fcst_map['B1_ROW_NET_REV']}))", '<1.5'),
+        ("Forecast GAAP Net Income Tie", "04_Model_Forecast Block 1", f"=SUMPRODUCT(ABS('04_Model_Forecast'!C{fcst_map['B1_ROW_PTI']}:L{fcst_map['B1_ROW_PTI']}-'04_Model_Forecast'!C{fcst_map['B1_ROW_TAX']}:L{fcst_map['B1_ROW_TAX']}-'04_Model_Forecast'!C{fcst_map['B1_ROW_NET_INC']}:L{fcst_map['B1_ROW_NET_INC']}))", '<1.5'),
+        ("Variance Bridge Reconciliation", "05_Variance_Bridge (Q1-Q4 & FY25)", f"=SUMPRODUCT(ABS('05_Variance_Bridge'!C{bridge_rows['BRIDGE_DIFF']}:G{bridge_rows['BRIDGE_DIFF']}))", '<1.5'),
+        ("Forecast Plausibility: Min Quarterly NI > $1B", "04_Model_Forecast Block 1", f"=MIN('04_Model_Forecast'!C{fcst_map['B1_ROW_NET_INC']}:L{fcst_map['B1_ROW_NET_INC']})", '>1000'),
+        ("Valid Active Scenario Selected", "03_Drivers_Assumptions!$C$4", "=IF(OR('03_Drivers_Assumptions'!$C$4=\"BASE\",'03_Drivers_Assumptions'!$C$4=\"BULL\",'03_Drivers_Assumptions'!$C$4=\"BEAR\"),1,0)", '=1'),
     ]
 
-    for i, (cat, scope, resid_expr) in enumerate(checks):
+    for i, (cat, scope, expr, cond) in enumerate(residual_checks):
         r = 5 + i
         ws.cell(row=r, column=1, value=cat).font = FONT_FORMULA
         ws.cell(row=r, column=2, value=scope).font = FONT_FORMULA
-        c_res = ws.cell(row=r, column=3, value=resid_expr)
+        c_res = ws.cell(row=r, column=3, value=expr)
         c_res.font = FONT_LINK
         c_res.number_format = FMT_CCY
-        c_st = ws.cell(row=r, column=4, value=f'=IF(ABS(C{r})<1.5,"PASS","FAIL")')
+        c_st = ws.cell(row=r, column=4, value=f'=IF(ISERROR(C{r}),"FAIL",IF(C{r}{cond},"PASS","FAIL"))')
         c_st.font = FONT_FORMULA_BOLD
         c_st.fill = FILL_PASS
         c_st.alignment = Alignment(horizontal="center")
 
-    # Overall status row
-    tot_r = 5 + len(checks) + 1
+    tot_r = 5 + len(residual_checks) + 1
     ws.cell(row=tot_r, column=1, value="OVERALL MODEL AUDIT STATUS").font = FONT_FORMULA_BOLD
-    ws.cell(row=tot_r, column=2, value="All Checks").font = FONT_FORMULA_BOLD
-    c_all = ws.cell(
-        row=tot_r,
-        column=4,
-        value=f'=IF(COUNTIF(D5:D{5 + len(checks) - 1},"FAIL")=0,"PASS","FAIL")',
-    )
+    ws.cell(row=tot_r, column=2, value="Requires ALL 8 Checks == PASS").font = FONT_FORMULA_BOLD
+    c_all = ws.cell(row=tot_r, column=4, value=f'=IF(COUNTIF(D5:D{5 + len(residual_checks) - 1},"PASS")={len(residual_checks)},"PASS","FAIL")')
     c_all.font = FONT_FORMULA_BOLD
     c_all.fill = FILL_PASS
     c_all.alignment = Alignment(horizontal="center")
@@ -930,15 +983,7 @@ def recalculate_with_libreoffice(xlsx_path: Path) -> bool:
         return False
 
     with tempfile.TemporaryDirectory() as tmp_dir:
-        cmd = [
-            soffice,
-            "--headless",
-            "--convert-to",
-            "xlsx",
-            "--outdir",
-            tmp_dir,
-            str(xlsx_path),
-        ]
+        cmd = [soffice, "--headless", "--convert-to", "xlsx", "--outdir", tmp_dir, str(xlsx_path)]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         recalc_file = Path(tmp_dir) / xlsx_path.name
         if res.returncode != 0 or not recalc_file.exists():
@@ -949,67 +994,40 @@ def recalculate_with_libreoffice(xlsx_path: Path) -> bool:
 
 
 def _suppress_benign_excel_warnings(xlsx_path: Path) -> None:
-    """Suppress Excel green-triangle layout warnings (omits-cells / inconsistent-formula).
-
-    Leaves evalError enabled so real #REF!/#DIV/0!/#VALUE! errors are never hidden.
-    """
+    """Suppress Excel green-triangle layout warnings while keeping evalError active."""
     ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     ET.register_namespace("", ns)
-    insert_before_tags = {
-        f"{{{ns}}}drawing",
-        f"{{{ns}}}legacyDrawing",
-        f"{{{ns}}}extLst",
-    }
+    insert_before = {f"{{{ns}}}drawing", f"{{{ns}}}legacyDrawing", f"{{{ns}}}extLst"}
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_zip = Path(tmp_dir) / xlsx_path.name
-        with zipfile.ZipFile(xlsx_path, "r") as zin, zipfile.ZipFile(
-            tmp_zip, "w", compression=zipfile.ZIP_DEFLATED
-        ) as zout:
+        with zipfile.ZipFile(xlsx_path, "r") as zin, zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zout:
             for item in zin.infolist():
                 raw = zin.read(item.filename)
                 if item.filename.startswith("xl/worksheets/sheet") and item.filename.endswith(".xml"):
                     root = ET.fromstring(raw)
-                    # Remove any existing ignoredErrors element
                     for old in list(root.findall(f"{{{ns}}}ignoredErrors")):
                         root.remove(old)
-
                     ig_errors = ET.Element(f"{{{ns}}}ignoredErrors")
-                    ET.SubElement(
-                        ig_errors,
-                        f"{{{ns}}}ignoredError",
-                        {
-                            "sqref": "A1:Z200",
-                            "formula": "1",
-                            "formulaRange": "1",
-                            "numberStoredAsText": "1",
-                        },
-                    )
-                    insert_idx = len(root)
-                    for idx, child in enumerate(root):
-                        if child.tag in insert_before_tags:
-                            insert_idx = idx
-                            break
+                    ET.SubElement(ig_errors, f"{{{ns}}}ignoredError", {"sqref": "A1:Z200", "formula": "1", "formulaRange": "1", "numberStoredAsText": "1"})
+                    insert_idx = next((i for i, c in enumerate(root) if c.tag in insert_before), len(root))
                     root.insert(insert_idx, ig_errors)
                     raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
                 zout.writestr(item, raw)
         shutil.copy2(tmp_zip, xlsx_path)
 
 
-def build_workbook(
-    db_path: Path | str = DB_PATH, out_path: Path | str = OUTPUT_XLSX
-) -> tuple[Path, bool]:
+def build_workbook(db_path: Path | str = DB_PATH, out_path: Path | str = OUTPUT_XLSX) -> tuple[Path, bool]:
     """Build and recalculate the 6-tab institutional FP&A Excel workbook."""
     data = _load_workbook_inputs(db_path)
     wb = openpyxl.Workbook()
-    # Remove default sheet after creating custom tabs
     default_ws = wb.active
 
-    hist_map = _build_historical_tab(wb, data["hist"])
-    refs = _build_drivers_tab(wb, data)
+    hist_map = _build_historical_tab(wb, data["hist"], data["sig_map"], data["macro_q"])
+    refs = _build_drivers_tab(wb, hist_map, data["naive_fy25"])
     fcst_map = _build_forecast_tab(wb, hist_map, refs)
     bridge_rows = _build_variance_bridge_tab(wb, hist_map, fcst_map)
-    _build_exec_summary_tab(wb, hist_map, fcst_map, bridge_rows)
+    _build_exec_summary_tab(wb, hist_map, fcst_map, bridge_rows, refs)
     _build_checks_tab(wb, data["hist"], hist_map, fcst_map, bridge_rows)
 
     wb.remove(default_ws)

@@ -69,6 +69,35 @@ def _create_tables(con: duckdb.DuckDBPyConnection) -> None:
         """
     )
 
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS significant_items (
+            entity_id       VARCHAR NOT NULL,
+            period_end      DATE NOT NULL,
+            metric_id       VARCHAR NOT NULL,
+            item_name       VARCHAR NOT NULL,
+            amount_usd_m    DOUBLE NOT NULL,
+            filing_date     DATE NOT NULL,
+            source_url      VARCHAR NOT NULL,
+            PRIMARY KEY (entity_id, period_end, metric_id, item_name)
+        );
+        """
+    )
+
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS model_benchmarks (
+            run_id          VARCHAR NOT NULL,
+            entity_id       VARCHAR NOT NULL,
+            benchmark_name  VARCHAR NOT NULL,
+            target_period   DATE NOT NULL,
+            metric_id       VARCHAR NOT NULL,
+            benchmark_usd_m DOUBLE NOT NULL,
+            PRIMARY KEY (run_id, entity_id, benchmark_name, target_period, metric_id)
+        );
+        """
+    )
+
 
 def _create_pit_view(
     con: duckdb.DuckDBPyConnection, view_name: str, cutoff_date: str
