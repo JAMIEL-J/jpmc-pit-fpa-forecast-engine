@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+
+# Pytest
+.pytest_cache/
+
+# DuckDB WAL & temp files
+*.duckdb.wal
+*.duckdb.tmp
+*.tmp
+*.bak
+~$*
+
+# Secrets & environment
+.env
+.env.*
