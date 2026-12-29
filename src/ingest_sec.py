@@ -10,6 +10,7 @@ Excluded entities (documented v1 companyfacts tier boundaries):
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -26,7 +27,11 @@ ENTITY_CIKS: dict[str, str] = {
     "MS": "0000895421",
 }
 SEC_COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
-SEC_HEADERS = {"User-Agent": "JamielJ-FPA-Research jamieljahirhussain@gmail.com"}
+SEC_HEADERS = {
+    "User-Agent": os.environ.get(
+        "SEC_USER_AGENT", "PitFpaResearchEngine fpa-research@example.com"
+    )
+}
 MIN_PERIOD_END = "2022-01-01"
 VALID_FORMS = ("10-K", "10-Q", "10-K/A", "10-Q/A")
 
@@ -49,7 +54,6 @@ SIGNIFICANT_ITEMS: list[tuple[str, str, str, str, float, str, str]] = [
     ("MS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 42.0, "2024-05-03", "https://www.sec.gov/edgar/browse/?CIK=0000895421"),
 ]
 
-# Base tags shared across banks; entity overrides handle Revenues / composite PCL / ProfitLoss
 BASE_METRIC_SPECS: dict[str, tuple[tuple[str, ...], str]] = {
     "NII": (("InterestIncomeExpenseNet",), "Net Interest Income"),
     "NIR": (("NoninterestIncome",), "Noninterest Revenue"),
@@ -67,11 +71,12 @@ BASE_METRIC_SPECS: dict[str, tuple[tuple[str, ...], str]] = {
     "NET_INC": (("NetIncomeLoss",), "Net Income"),
 }
 
-# Entity-specific tag overrides: tuple of tags = summed composite; single-element tuple = single tag
+# Entity-specific tag overrides: tuple of tags = summed composite;
+# pipe-separated string "tagA|tagB" = priority fallback within a single component.
 ENTITY_OVERRIDES: dict[str, dict[str, tuple[str, ...]]] = {
     "MS": {
         "PCL": (
-            "FinancingReceivableExcludingAccruedInterestCreditLossExpenseReversal",
+            "FinancingReceivableExcludingAccruedInterestCreditLossExpenseReversal|ProvisionForLoanLossesExpensed",
             "OffBalanceSheetCreditLossLiabilityCreditLossExpenseReversal",
         ),
         # ProfitLoss matches PTI - TAX; NetIncomeLoss excludes ~$38M-$56M/qtr NCI
@@ -94,9 +99,11 @@ def _extract_single_tag_rows(
     line_item_name: str,
     facts_usd: list[dict],
 ) -> dict[tuple[str, str], dict[str, object]]:
-    """Extract standalone quarters (including derived Q4 = FY - 9M) for one XBRL tag."""
+    """Extract standalone quarters (including derived Q3=9M-6M and Q4=FY-9M) for one tag."""
     standalone: dict[tuple[str, str], dict[str, object]] = {}
-    ytd_9m: dict[int, list[tuple[str, float]]] = {}
+    ytd_6m: dict[int, list[tuple[str, float]]] = {}
+    ytd_9m_facts: list[dict] = []
+    ytd_9m_vals: dict[int, list[tuple[str, float]]] = {}
     fy_10k: list[dict] = []
 
     for fact in facts_usd:
@@ -132,11 +139,46 @@ def _extract_single_tag_rows(
                 "filing_date": filed_s,
                 "source_url": _filing_index_url(cik, fact["accn"]),
             }
+        elif 170 <= days <= 190 and end_d.month == 6:
+            ytd_6m.setdefault(fy, []).append((filed_s, val_m))
         elif 260 <= days <= 280 and end_d.month == 9:
-            ytd_9m.setdefault(fy, []).append((filed_s, val_m))
+            ytd_9m_vals.setdefault(fy, []).append((filed_s, val_m))
+            ytd_9m_facts.append(fact)
         elif 355 <= days <= 375 and form in ("10-K", "10-K/A") and end_d.month == 12:
             fy_10k.append(fact)
 
+    # Derive standalone Q3 = 9M - 6M if standalone Q3 was omitted on that 10-Q filing_date
+    for fact in ytd_9m_facts:
+        end_s = fact["end"]
+        filed_s = fact["filed"]
+        fy = date.fromisoformat(end_s).year
+        key = (end_s, filed_s)
+        if key in standalone:
+            continue
+        candidates_6m = [
+            (f_date, v) for f_date, v in ytd_6m.get(fy, []) if f_date <= filed_s
+        ]
+        if not candidates_6m:
+            continue
+        _, val_6m = max(candidates_6m, key=lambda item: item[0])
+        val_9m = float(fact["val"]) / 1_000_000.0
+        standalone[key] = {
+            "entity_id": entity_id,
+            "accounting_std": "US_GAAP",
+            "reporting_ccy": "USD",
+            "metric_id": metric_id,
+            "line_item_name": line_item_name,
+            "segment": "CONSOLIDATED",
+            "period_end": end_s,
+            "fiscal_year": fy,
+            "fiscal_quarter": 3,
+            "value_usd_m": round(val_9m - val_6m, 6),
+            "filing_type": fact["form"],
+            "filing_date": filed_s,
+            "source_url": _filing_index_url(cik, fact["accn"]),
+        }
+
+    # Derive standalone Q4 = FY - 9M for each 10-K filing unless directly reported
     for fact in fy_10k:
         end_s = fact["end"]
         filed_s = fact["filed"]
@@ -146,7 +188,7 @@ def _extract_single_tag_rows(
             continue
 
         candidates_9m = [
-            (f_date, v) for f_date, v in ytd_9m.get(fy, []) if f_date <= filed_s
+            (f_date, v) for f_date, v in ytd_9m_vals.get(fy, []) if f_date <= filed_s
         ]
         if not candidates_9m:
             continue
@@ -172,6 +214,26 @@ def _extract_single_tag_rows(
     return standalone
 
 
+def _extract_tag_spec_rows(
+    entity_id: str,
+    cik: str,
+    metric_id: str,
+    line_item_name: str,
+    tag_spec: str,
+    us_gaap: dict,
+) -> dict[tuple[str, str], dict[str, object]]:
+    """Extract rows for a tag spec supporting 'primary|fallback' priority order."""
+    merged: dict[tuple[str, str], dict[str, object]] = {}
+    for tag in reversed(tag_spec.split("|")):
+        if tag in us_gaap:
+            merged.update(
+                _extract_single_tag_rows(
+                    entity_id, cik, metric_id, line_item_name, us_gaap[tag]["units"]["USD"]
+                )
+            )
+    return merged
+
+
 def _extract_composite_rows(
     entity_id: str,
     cik: str,
@@ -180,12 +242,12 @@ def _extract_composite_rows(
     tag_list: tuple[str, ...],
     us_gaap: dict,
 ) -> list[dict[str, object]]:
-    """Extract and sum a composite metric across multiple XBRL tags."""
+    """Extract and sum a composite metric across multiple XBRL tag specs."""
     component_maps = [
-        _extract_single_tag_rows(
-            entity_id, cik, metric_id, line_item_name, us_gaap[tag]["units"]["USD"]
+        _extract_tag_spec_rows(
+            entity_id, cik, metric_id, line_item_name, spec, us_gaap
         )
-        for tag in tag_list
+        for spec in tag_list
     ]
     if len(component_maps) == 1:
         return list(component_maps[0].values())
@@ -226,9 +288,9 @@ def fetch_sec_company_facts(
 
     for metric_id, (default_tags, display_name) in BASE_METRIC_SPECS.items():
         tags = overrides.get(metric_id, default_tags)
-        for t in tags:
-            if t not in us_gaap:
-                raise KeyError(f"[{entity_id}] Missing XBRL tag {t} for {metric_id}")
+        for spec in tags:
+            if not any(t in us_gaap for t in spec.split("|")):
+                raise KeyError(f"[{entity_id}] Missing XBRL tag {spec} for {metric_id}")
         resolved_tags[metric_id] = " + ".join(tags)
         all_rows.extend(
             _extract_composite_rows(
@@ -283,7 +345,7 @@ def _seed_significant_items(db_path: Path | str = DB_PATH) -> int:
 def ingest_sec(
     entity: str = "ALL", db_path: Path | str = DB_PATH
 ) -> dict[str, tuple[int, int, str, str, dict[str, str]]]:
-    """Ingest SEC EDGAR line items for JPM, GS, BAC, MS, or ALL."""
+    """Ingest SEC EDGAR line items for JPM, GS, MS, or ALL."""
     init_db(db_path)
     _seed_significant_items(db_path)
     targets = (

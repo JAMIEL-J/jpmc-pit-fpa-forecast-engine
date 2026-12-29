@@ -27,7 +27,7 @@ EXCLUDED_PEERS = [
 ]
 
 UNSCREENED_PERIODS: dict[str, list[str]] = {
-    "JPM": [],
+    "JPM": ["manual_review_completed_not_exhaustive"],
     "GS": ["2022", "2024 Q2-Q4", "2025", "2026"],
     "MS": ["2022", "2023 Q1-Q3", "2024 Q2-Q4", "2025", "2026"],
 }
@@ -49,7 +49,6 @@ def export_all(
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     with get_connection(db_path) as con:
-        # 1. Peers summary
         entity_meta = con.execute(
             """
             SELECT
@@ -74,7 +73,7 @@ def export_all(
                     SUM(CASE WHEN metric_id = 'NIE' THEN value_usd_m END) AS nie,
                     SUM(CASE WHEN metric_id = 'NIE_COMP' THEN value_usd_m END) AS nie_comp,
                     SUM(CASE WHEN metric_id = 'PCL' THEN value_usd_m END) AS pcl
-                FROM v_pit_2026_10_31
+                FROM v_pit_2026_11_06
                 WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025
                 GROUP BY entity_id;
                 """
@@ -109,13 +108,12 @@ def export_all(
             else None
         )
 
-        # 2. Backtest leaderboard
         bt_rows = con.execute(
             """
             WITH fcst AS (
                 SELECT entity_id, run_id, MAX(cutoff_date) AS cutoff_date, SUM(forecast_usd_m) AS fcst_ni
                 FROM forecast_runs
-                WHERE run_id IN ('FY24_ROLLING_ORIGIN', 'FY25_BLIND_BACKTEST')
+                WHERE run_id IN ('FY24_ROLLING_ORIGIN', 'FY25_PSEUDO_OOS')
                   AND scenario = 'BASE'
                   AND metric_id = 'NET_INC'
                 GROUP BY entity_id, run_id
@@ -128,7 +126,7 @@ def export_all(
             ),
             act AS (
                 SELECT entity_id, fiscal_year, SUM(value_usd_m) AS act_ni
-                FROM v_pit_2026_10_31
+                FROM v_pit_2026_11_06
                 WHERE segment = 'CONSOLIDATED' AND metric_id = 'NET_INC' AND fiscal_year IN (2024, 2025)
                 GROUP BY entity_id, fiscal_year
             )
@@ -155,7 +153,7 @@ def export_all(
             leaderboard.append(
                 {
                     "entity_id": eid,
-                    "run_id": "FY25_PSEUDO_OOS" if run_id == "FY25_BLIND_BACKTEST" else run_id,
+                    "run_id": run_id,
                     "fiscal_year": int(fy),
                     "cutoff_date": str(cutoff),
                     "base_core_fcst_ni_m": round(float(fcst_ni), 1),
@@ -167,7 +165,7 @@ def export_all(
                 }
             )
 
-        # 3. Variance bridges (quarterly + annual)
+        # Accumulate unrounded floats first, then round once at serialization (fixes H1 drift)
         vb_rows = con.execute(
             """
             SELECT entity_id, run_id, scenario, period_end, component, net_inc_impact_m
@@ -176,41 +174,40 @@ def export_all(
             """
         ).fetchall()
 
-        q_grouped: dict[tuple[str, str, str, str], dict[str, object]] = {}
-        ann_grouped: dict[tuple[str, str, str], dict[str, object]] = {}
+        q_raw: dict[tuple[str, str, str, str], dict[str, object]] = {}
+        ann_raw: dict[tuple[str, str, str], dict[str, object]] = {}
         for eid, run_id, scen, p_end, comp, impact in vb_rows:
             p_str = str(p_end)
             q_key = (eid, run_id, scen, p_str)
-            if q_key not in q_grouped:
-                q_grouped[q_key] = {
+            if q_key not in q_raw:
+                q_raw[q_key] = {
                     "entity_id": eid,
-                    "run_id": "FY25_PSEUDO_OOS" if run_id == "FY25_BLIND_BACKTEST" else run_id,
+                    "run_id": run_id,
                     "scenario": scen,
                     "period_end": p_str,
                     "total_bridge_m": 0.0,
                 }
-            q_grouped[q_key][comp] = round(float(impact), 1)
-            q_grouped[q_key]["total_bridge_m"] = round(
-                float(q_grouped[q_key]["total_bridge_m"]) + float(impact), 1
-            )
+            q_raw[q_key][comp] = float(impact)
+            q_raw[q_key]["total_bridge_m"] = float(q_raw[q_key]["total_bridge_m"]) + float(impact)
 
             a_key = (eid, run_id, scen)
-            if a_key not in ann_grouped:
-                ann_grouped[a_key] = {
+            if a_key not in ann_raw:
+                ann_raw[a_key] = {
                     "entity_id": eid,
-                    "run_id": "FY25_PSEUDO_OOS" if run_id == "FY25_BLIND_BACKTEST" else run_id,
+                    "run_id": run_id,
                     "scenario": scen,
                     "period_end": "FY25",
                     "total_bridge_m": 0.0,
                 }
-            ann_grouped[a_key][comp] = round(
-                float(ann_grouped[a_key].get(comp, 0.0)) + float(impact), 1
-            )
-            ann_grouped[a_key]["total_bridge_m"] = round(
-                float(ann_grouped[a_key]["total_bridge_m"]) + float(impact), 1
-            )
+            ann_raw[a_key][comp] = float(ann_raw[a_key].get(comp, 0.0)) + float(impact)
+            ann_raw[a_key]["total_bridge_m"] = float(ann_raw[a_key]["total_bridge_m"]) + float(impact)
 
-        # 4. Significant items
+        def _round_bridge(rec: dict[str, object]) -> dict[str, object]:
+            return {
+                k: (round(v, 1) if isinstance(v, float) else v)
+                for k, v in rec.items()
+            }
+
         sig_rows = con.execute(
             """
             SELECT entity_id, period_end, metric_id, item_name, amount_usd_m, filing_date, source_url
@@ -230,6 +227,9 @@ def export_all(
             }
             for eid, p_end, mid, desc, amt, f_date, url in sig_rows
         ]
+
+    annual_list = [_round_bridge(r) for r in ann_raw.values()]
+    quarterly_list = [_round_bridge(r) for r in q_raw.values()]
 
     outputs = {
         "peers_summary.json": (
@@ -253,10 +253,10 @@ def export_all(
             {
                 "generated_at_utc": generated_at,
                 "excluded_peers": EXCLUDED_PEERS,
-                "annual": list(ann_grouped.values()),
-                "quarterly": list(q_grouped.values()),
+                "annual": annual_list,
+                "quarterly": quarterly_list,
             },
-            len(q_grouped),
+            len(quarterly_list),
         ),
         "significant_items.json": (
             {

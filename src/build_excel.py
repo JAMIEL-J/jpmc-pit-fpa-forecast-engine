@@ -84,7 +84,9 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
             """
             SELECT period_end, fiscal_year, fiscal_quarter, metric_id, value_usd_m
             FROM raw_sec_line_items
-            WHERE entity_id = 'JPM' AND segment = 'CONSOLIDATED'
+            WHERE entity_id = 'JPM'
+              AND segment = 'CONSOLIDATED'
+              AND filing_date <= DATE '2026-11-06'
             QUALIFY ROW_NUMBER() OVER (
                 PARTITION BY entity_id, metric_id, segment, period_end
                 ORDER BY filing_date DESC
@@ -97,7 +99,7 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
             """
             SELECT period_end, metric_id, SUM(amount_usd_m) AS sig_m
             FROM significant_items
-            WHERE entity_id = 'JPM'
+            WHERE entity_id = 'JPM' AND filing_date <= DATE '2026-11-06'
             GROUP BY period_end, metric_id;
             """
         ).df()
@@ -128,7 +130,7 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
             WITH latest_v AS (
                 SELECT series_id, obs_date, value
                 FROM raw_fred_macro
-                WHERE release_date <= DATE '2026-10-31'
+                WHERE release_date <= DATE '2026-11-06'
                   AND obs_date <= DATE '2026-09-30'
                 QUALIFY ROW_NUMBER() OVER (
                     PARTITION BY series_id, obs_date ORDER BY release_date DESC
@@ -148,7 +150,7 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
             """
             SELECT metric_id, SUM(benchmark_usd_m) AS naive_m
             FROM model_benchmarks
-            WHERE run_id = 'FY25_BLIND_BACKTEST'
+            WHERE run_id = 'FY25_PSEUDO_OOS'
               AND entity_id = 'JPM'
               AND benchmark_name = 'TRAILING_4Q_NAIVE'
             GROUP BY metric_id;
@@ -324,7 +326,7 @@ def _build_historical_tab(
                     "core_nie_oth": f"={cl}{metric_row['CORE_NIE']}-{cl}{metric_row['CORE_NIE_COMP']}",
                     "core_ppnr": f"={cl}{metric_row['CORE_NET_REV']}-{cl}{metric_row['CORE_NIE']}",
                     "core_pti": f"={cl}{metric_row['CORE_PPNR']}-{cl}{metric_row['CORE_PCL']}",
-                    "core_tax": f"={cl}{metric_row['CORE_PTI']}*MIN(0.25,MAX(0.18,{cl}{metric_row['TAX']}/{cl}{metric_row['PTI']}))",
+                    "core_tax": f"={cl}{metric_row['TAX']}-({cl}{metric_row['PTI']}-{cl}{metric_row['CORE_PTI']})*0.21",
                     "core_ni": f"={cl}{metric_row['CORE_PTI']}-{cl}{metric_row['CORE_TAX']}",
                 }
                 cell.value = core_exprs[kind]
@@ -423,17 +425,17 @@ def _build_drivers_tab(
     # Live PiT Calibration Anchors (rows 22..38) — ALL FORMULAS linking to 02_Historical_Actuals!
     ws["A22"] = "Live Point-in-Time Core Calibration Anchors (Formulas Linking to 02_Historical_Actuals)"
     ws["A22"].font = FONT_SECTION
-    for idx, h in enumerate(["Anchor / Metric", "FY25_BLIND_BACKTEST", "FY26_9P3_ROLLING", "Notes"], start=1):
+    for idx, h in enumerate(["Anchor / Metric", "FY25_PSEUDO_OOS", "FY26_9P3_ROLLING", "Notes"], start=1):
         ws.cell(row=23, column=idx, value=h)
     _style_header_row(ws, 23, 1, 4, fill=FILL_SUBHEADER)
 
     # Quarter column ranges on 02_Historical_Actuals:
     # FY25 cutoff (2024-12-31): trailing 4Q = Q4'23..Q3'24 (2023-12-31 .. 2024-09-30); history = Q1'22..Q3'24
-    # FY26 cutoff (2026-10-31): trailing 4Q = Q3'25..Q2'26 (2025-09-30 .. 2026-06-30); history = Q1'22..Q2'26
+    # FY26 cutoff (2026-11-06): trailing 4Q = Q4'25..Q3'26 (2025-12-31 .. 2026-09-30); history = Q1'22..Q3'26
     c25_t1, c25_t4 = hist_map["2023-12-31"], hist_map["2024-09-30"]
-    c26_t1, c26_t4 = hist_map["2025-09-30"], hist_map["2026-06-30"]
+    c26_t1, c26_t4 = hist_map["2025-12-31"], hist_map["2026-09-30"]
     h25_1, h25_n = hist_map["2022-03-31"], hist_map["2024-09-30"]
-    h26_1, h26_n = hist_map["2022-03-31"], hist_map["2026-06-30"]
+    h26_1, h26_n = hist_map["2022-03-31"], hist_map["2026-09-30"]
 
     def _r(m: str) -> str:
         return hist_map[f"ROW_{m}"]
@@ -449,16 +451,16 @@ def _build_drivers_tab(
 
     q1_26_cols = [hist_map[p] for p in ("2022-03-31", "2023-03-31", "2024-03-31", "2025-03-31", "2026-03-31")]
     q2_26_cols = [hist_map[p] for p in ("2022-06-30", "2023-06-30", "2024-06-30", "2025-06-30", "2026-06-30")]
-    q3_26_cols = [hist_map[p] for p in ("2022-09-30", "2023-09-30", "2024-09-30", "2025-09-30")]
+    q3_26_cols = [hist_map[p] for p in ("2022-09-30", "2023-09-30", "2024-09-30", "2025-09-30", "2026-09-30")]
     q4_26_cols = [hist_map[p] for p in ("2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31")]
 
     # Cutoff dates row 24 (proper dates)
     ws.cell(row=24, column=1, value="PiT Cutoff Date").font = FONT_FORMULA
-    for col_i, dt_v in ((2, date(2024, 12, 31)), (3, date(2026, 10, 31))):
+    for col_i, dt_v in ((2, date(2024, 12, 31)), (3, date(2026, 11, 6))):
         c = ws.cell(row=24, column=col_i, value=dt_v)
         c.font = FONT_INPUT
         c.number_format = "yyyy-mm-dd"
-    ws.cell(row=24, column=4, value="Q3 FY26 actual (filed 2026-11-03) used strictly for 9M baseline").font = FONT_SUBTITLE
+    ws.cell(row=24, column=4, value="FY26 cutoff 2026-11-06 covers Q3 FY26 10-Q (filed 2026-11-03); macro over complete quarters <= 2026-09-30").font = FONT_SUBTITLE
 
     # Unweighted mean of the 4 quarterly Core NIR means (matches Python _nir_seasonal_weights)
     nir_4q_mean_25 = f"AVERAGE({_q_avg('CORE_NIR', q1_25_cols)},{_q_avg('CORE_NIR', q2_25_cols)},{_q_avg('CORE_NIR', q3_25_cols)},{_q_avg('CORE_NIR', q4_25_cols)})"
@@ -542,7 +544,7 @@ def _write_forecast_column(
     _set("NIE_OTHER", f"={base_oth}*{oth_i}")
     _set("NIE", f"={cl}{row_map['NIE_COMP']}+{cl}{row_map['NIE_OTHER']}", bold=True)
     _set("PPNR", f"={cl}{row_map['NET_REV']}-{cl}{row_map['NIE']}", bold=True)
-    _set("PCL", f"={base_pcl}*MAX({refs['PCL_FLOOR']},1+{refs['PCL_MULT']}*({unrate_d}+{ushift}))")
+    _set("PCL", f"={base_pcl}+ABS({base_pcl})*(MAX({refs['PCL_FLOOR']},1+{refs['PCL_MULT']}*({unrate_d}+{ushift}))-1)")
     _set("PTI", f"={cl}{row_map['PPNR']}-{cl}{row_map['PCL']}", bold=True)
     _set("TAX", f"={cl}{row_map['PTI']}*MIN({refs['TAX_CAP']},MAX({refs['TAX_FLOOR']},{tax_raw}))")
     _set("NET_INC", f"={cl}{row_map['PTI']}-{cl}{row_map['TAX']}", bold=True)
@@ -970,7 +972,9 @@ def _build_checks_tab(
         ("Forecast Plausibility: Min Quarterly NI > $1B", "04_Model_Forecast Block 1", f"=MIN('04_Model_Forecast'!C{fcst_map['B1_ROW_NET_INC']}:L{fcst_map['B1_ROW_NET_INC']})", '>1000'),
         ("Valid Active Scenario Selected", "03_Drivers_Assumptions!$C$4", "=IF(OR('03_Drivers_Assumptions'!$C$4=\"BASE\",'03_Drivers_Assumptions'!$C$4=\"BULL\",'03_Drivers_Assumptions'!$C$4=\"BEAR\"),1,0)", '=1'),
         ("Driver Bounds: Deposit Beta in [0, 1]", "03_Drivers_Assumptions!B7:D7", "=IF(AND(MIN('03_Drivers_Assumptions'!B7:D7)>=0,MAX('03_Drivers_Assumptions'!B7:D7)<=1),1,0)", '=1'),
-        ("Driver Bounds: Comp Blend in [0,1] & Tax Floor<=Cap", "03_Drivers_Assumptions!B17:B19", "=IF(AND('03_Drivers_Assumptions'!B17>=0,'03_Drivers_Assumptions'!B17<=1,'03_Drivers_Assumptions'!B18<='03_Drivers_Assumptions'!B19),1,0)", '=1'),
+        ("Driver Bounds: Comp Blend in [0,1] & Tax Floor<=Cap in [0,1]", "03_Drivers_Assumptions!B17:B19", "=IF(AND('03_Drivers_Assumptions'!B17>=0,'03_Drivers_Assumptions'!B17<=1,'03_Drivers_Assumptions'!B18>=0,'03_Drivers_Assumptions'!B19<=1,'03_Drivers_Assumptions'!B18<='03_Drivers_Assumptions'!B19),1,0)", '=1'),
+        ("Driver Bounds: Growth/Inflation in [0.5, 1.5] & Rate/Unrate Shocks Bounded", "03_Drivers_Assumptions!B8:D13", "=IF(AND(MIN('03_Drivers_Assumptions'!B8:D9)>=-3,MAX('03_Drivers_Assumptions'!B8:D9)<=3,MIN('03_Drivers_Assumptions'!B10:D12)>=0.5,MAX('03_Drivers_Assumptions'!B10:D12)<=1.5,MIN('03_Drivers_Assumptions'!B13:D13)>=-2,MAX('03_Drivers_Assumptions'!B13:D13)<=5),1,0)", '=1'),
+        ("Block 2 Scenario Matrix Plausibility (Min NI > $1B)", "04_Model_Forecast!C31:M31", f"=MIN('04_Model_Forecast'!C{fcst_map['B2_ROW_NET_INC']}:M{fcst_map['B2_ROW_NET_INC']})", '>1000'),
     ]
 
     for i, (cat, scope, expr, cond) in enumerate(residual_checks):
@@ -987,7 +991,7 @@ def _build_checks_tab(
 
     tot_r = 5 + len(residual_checks) + 1
     ws.cell(row=tot_r, column=1, value="OVERALL MODEL AUDIT STATUS").font = FONT_FORMULA_BOLD
-    ws.cell(row=tot_r, column=2, value="Requires ALL 8 Checks == PASS").font = FONT_FORMULA_BOLD
+    ws.cell(row=tot_r, column=2, value=f"Requires ALL {len(residual_checks)} Checks == PASS").font = FONT_FORMULA_BOLD
     c_all = ws.cell(row=tot_r, column=4, value=f'=IF(COUNTIF(D5:D{5 + len(residual_checks) - 1},"PASS")={len(residual_checks)},"PASS","FAIL")')
     c_all.font = FONT_FORMULA_BOLD
     c_all.fill = FILL_PASS
@@ -1066,12 +1070,16 @@ def build_workbook(db_path: Path | str = DB_PATH, out_path: Path | str = OUTPUT_
     wb.save(out_file)
 
     recalc_ok = recalculate_with_libreoffice(out_file)
-    _suppress_benign_excel_warnings(out_file)
+    if recalc_ok:
+        _suppress_benign_excel_warnings(out_file)
     return out_file, recalc_ok
 
 
 if __name__ == "__main__":
+    allow_uncalc = "--allow-uncalculated" in sys.argv
     out_file, recalc_ok = build_workbook()
     size_kb = out_file.stat().st_size / 1024.0
     print(f"Built Excel workbook: {out_file} ({size_kb:.1f} KB)")
-    print(f"LibreOffice headless recalculation: {'SUCCEEDED' if recalc_ok else 'SKIPPED/FAILED'}")
+    print(f"LibreOffice headless recalculation: {'SUCCEEDED' if recalc_ok else 'FAILED'}")
+    if not recalc_ok and not allow_uncalc:
+        sys.exit(1)

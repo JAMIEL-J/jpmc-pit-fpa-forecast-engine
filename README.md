@@ -16,17 +16,17 @@ All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Per
 
 | Entity | FY25 Actual `NET_REV` ($M) | Eff Ratio (`NIE/NET_REV`) | Comp Ratio (`NIE_COMP/NET_REV`) | Credit Cost (`PCL/NET_REV`) | FY24 `BASE` Err | FY24 Naive Err | FY25 `BASE` Err | FY25 Naive Err |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **JPM** | 182,447.0 | 52.4% | 29.9% | 7.8% | -16.4% | -16.5% | -11.4% | -10.0% |
-| **GS** | 58,283.0 | 64.4% | 32.4% | -1.9% | -38.3% | -39.7% | -25.9% | -27.2% |
-| **MS** | 70,645.0 | 68.4% | 41.4% | 0.5% | -24.8% | -26.4% | -28.9% | -32.8% |
+| **JPM** | 182,447.0 | 52.4% | 29.9% | 7.8% | -15.9% | -16.0% | -11.7% | -10.3% |
+| **GS** | 58,283.0 | 64.4% | 32.4% | -1.9% | -38.2% | -39.5% | -25.0% | -26.4% |
+| **MS** | 70,645.0 | 68.4% | 41.4% | 0.5% | -24.8% | -26.4% | -29.3% | -30.7% |
 
 ### FY25 Core Scenario Range vs. Naive Persistence (`NET_INC`, $M)
 
 | Entity | FY25 `BEAR` ($M) | FY25 `BASE` ($M) | FY25 `BULL` ($M) | Naive Persistence ($M) | FY25 Reported Actual ($M) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **JPM** | 43,413.3 | 50,525.4 | 54,523.2 | 51,350.3 | 57,048.0 |
-| **GS** | 10,203.9 | 12,730.8 | 14,474.1 | 12,503.3 | 17,176.0 |
-| **MS** | 9,788.9 | 12,112.9 | 13,819.2 | 11,447.1 | 17,025.0 |
+| **JPM** | 43,274.2 | 50,363.5 | 54,348.5 | 51,185.8 | 57,048.0 |
+| **GS** | 10,321.1 | 12,877.0 | 14,640.4 | 12,647.0 | 17,176.0 |
+| **MS** | 9,703.8 | 12,032.4 | 13,738.0 | 11,801.8 | 17,025.0 |
 
 *Core-vs-Core check for JPM FY25 (stripping Q4 '25 `$2,200M` Apple Card provision from actuals, `Core Actual = $58,717.9M`):* `BASE` Forecast error is **`-14.0%`** vs. Naive **`-12.5%`**.
 
@@ -56,11 +56,11 @@ Two major US banks were probed against SEC EDGAR `companyfacts` and **excluded**
 
 ## 4. Architecture, Excel Parity & Governance (SR 26-2 Reference)
 
-- **ALFRED Real-Time Vintages:** `src/ingest_fred.py` pulls `alfredgraph.csv` at `vintage_date` (`2023-12-31`, `2024-12-31`, `2025-12-31`, `2026-10-31`) over complete calendar quarters.
+- **ALFRED Real-Time Vintages:** `src/ingest_fred.py` pulls `alfredgraph.csv` at `vintage_date` (`2023-12-31`, `2024-12-31`, `2025-12-31`, `2026-11-06`) over complete calendar quarters (`DFF` and `UNRATE` only; no unused macro series).
 - **Excel Live-Formula Workbook (`output/JPMC_FY25_FY26_FPA_Model.xlsx`):**
-  - Blue inputs only on `02_Historical_Actuals` and `03_Drivers_Assumptions`; all calibration anchors, forecast lines, variance bridge, and `06_Checks` are **live Excel formulas** recalculated via LibreOffice.
-  - `06_Checks` enforces `ISERROR` guards, GAAP/bridge ties, positive NI plausibility, valid scenario selection, and parameter bounds (`deposit_beta` and `comp_blend` in `[0, 1]`, `tax_floor <= tax_cap`).
-  - Automated self-tests (`pytest -v`) verify **Python-vs-Excel parity within `$1.0M`** across every forecast line.
+  - Blue inputs only on `02_Historical_Actuals` and `03_Drivers_Assumptions`; all calibration anchors, forecast lines, variance bridge, and `06_Checks` are **live Excel formulas** recalculated via LibreOffice (script exits non-zero if LibreOffice is unavailable unless `--allow-uncalculated` is passed).
+  - `06_Checks` enforces `ISERROR` guards, GAAP/bridge ties, Block 2 & Block 1 positive NI plausibility, valid scenario selection, and parameter bounds across all drivers (`12` checks).
+  - Automated self-tests (`pytest -v`) verify **Python-vs-Excel parity within `$1.0M`** across JPM `FY25_PSEUDO_OOS` and `FY26_9P3_ROLLING`, monotonic credit stress (`PCL_BEAR >= PCL_BASE >= PCL_BULL`), and strict `<= $0.1M` JSON bridge parity.
 - **Governance Reference (Federal Reserve SR 26-2):** Uses **SR 26-2** (April 17, 2026, superseding SR 11-7) as a conceptual governance reference—framing deterministic driver spreadsheets with transparent assumptions, naive-benchmark outcome analysis, and explicit limitations (not formal regulatory compliance).
 
 ---

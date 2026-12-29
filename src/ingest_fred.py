@@ -1,4 +1,4 @@
-"""Ingest real-time ALFRED vintage macro series into DuckDB (raw_fred_macro)."""
+"""Ingest real-time ALFRED vintage macro series (DFF, UNRATE) into DuckDB."""
 
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection, init_db
 
-FRED_SERIES = ("DFF", "DGS10", "UNRATE", "CPIAUCSL")
-ALFRED_VINTAGES = ("2023-12-31", "2024-12-31", "2025-12-31", "2026-10-31")
+# Only ingest series actively consumed by the driver engine (zero dead macro data)
+FRED_SERIES = ("DFF", "UNRATE")
+ALFRED_VINTAGES = ("2023-12-31", "2024-12-31", "2025-12-31", "2026-11-06")
 ALFRED_CSV_URL = (
     "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
     "?id={series_id}&cosd=2022-01-01&coed={vintage_date}&vintage_date={vintage_date}"
@@ -50,7 +51,7 @@ def fetch_alfred_vintage(
 
 
 def ingest_fred(db_path: Path | str = DB_PATH) -> dict[str, tuple[int, str, str]]:
-    """Fetch ALFRED vintages for all configured series and upsert into raw_fred_macro."""
+    """Fetch ALFRED vintages for DFF and UNRATE and upsert into raw_fred_macro."""
     init_db(db_path)
     frames = [
         fetch_alfred_vintage(sid, v_date)

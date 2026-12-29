@@ -1,4 +1,4 @@
-"""Point-in-time Core driver-based FP&A forecast engine with naive benchmarks (JPM & GS)."""
+"""Point-in-time Core driver-based FP&A forecast engine with naive benchmarks (JPM, GS, MS)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from src.db import DB_PATH, get_connection, init_db
 
 # Excluded: BAC (Q1'23 custom `bac:` PCL tag, $134M gap) and C (no 2026 companyfacts, composite PCL gap)
 ENTITIES = ("JPM", "GS", "MS")
+STATUTORY_TAX_RATE = 0.21
 
 
 @dataclass(frozen=True)
@@ -117,8 +118,12 @@ def _load_pit_core_actuals(
         values="value_usd_m",
     ).reset_index()
 
-    # Preserve reported tax rate before stripping pre-tax one-offs
-    piv["REP_TAX_RATE"] = (piv["TAX"] / piv["PTI"]).clip(0.18, 0.25)
+    if piv[list(piv.columns)].isna().any().any():
+        bad = piv[piv.isna().any(axis=1)][["period_end"]].to_dict("records")
+        raise ValueError(f"[{entity_id}] Incomplete quarter(s) <= {cutoff_date}: {bad}")
+
+    rep_pti = piv["PTI"].copy()
+    rep_tax = piv["TAX"].copy()
 
     if not sig_df.empty:
         sig_piv = sig_df.pivot(
@@ -129,12 +134,12 @@ def _load_pit_core_actuals(
                 adj = piv["period_end"].map(sig_piv[col]).fillna(0.0)
                 piv[col] = piv[col] - adj
 
-    # Recompute Core GAAP subtotals cleanly
+    # Recompute Core GAAP subtotals; adjust tax only on the incremental pre-tax one-off
     piv["NET_REV"] = piv["NII"] + piv["NIR"]
     piv["NIE_OTHER"] = piv["NIE"] - piv["NIE_COMP"]
     piv["PPNR"] = piv["NET_REV"] - piv["NIE"]
     piv["PTI"] = piv["PPNR"] - piv["PCL"]
-    piv["TAX"] = piv["PTI"] * piv["REP_TAX_RATE"]
+    piv["TAX"] = rep_tax - (rep_pti - piv["PTI"]) * STATUTORY_TAX_RATE
     piv["NET_INC"] = piv["PTI"] - piv["TAX"]
     return piv.sort_values("period_end").reset_index(drop=True)
 
@@ -207,6 +212,8 @@ def _forecast_quarters(
     actuals = _load_pit_core_actuals(cutoff_date, db_path, entity_id=entity_id)
     macro = _load_macro_anchor(cutoff_date, db_path)
     trailing_4q = actuals.tail(4)
+    if len(trailing_4q) != 4 or trailing_4q.isna().any().any():
+        raise ValueError(f"[{entity_id}] Invalid trailing_4q window for {run_id} @ {cutoff_date}")
 
     base_nii = float(trailing_4q["NII"].mean())
     base_nir = float(trailing_4q["NIR"].mean())
@@ -214,9 +221,9 @@ def _forecast_quarters(
     base_nie_other = float(trailing_4q["NIE_OTHER"].mean())
     base_pcl = float(trailing_4q["PCL"].mean())
     comp_ratio = float(trailing_4q["NIE_COMP"].sum() / trailing_4q["NET_REV"].sum())
-    eff_tax_rate = float(
-        min(max(trailing_4q["TAX"].sum() / trailing_4q["PTI"].sum(), 0.18), 0.25)
-    )
+    pti_sum = float(trailing_4q["PTI"].sum())
+    raw_tax_rate = float(trailing_4q["TAX"].sum() / pti_sum) if pti_sum > 0 else STATUTORY_TAX_RATE
+    eff_tax_rate = float(min(max(raw_tax_rate, 0.18), 0.25))
     nir_weights = _nir_seasonal_weights(actuals)
 
     fcst_rows: list[dict[str, object]] = []
@@ -242,7 +249,8 @@ def _forecast_quarters(
             nie = nie_comp + nie_other
 
             ppnr = net_rev - nie
-            pcl = base_pcl * pcl_mult
+            # Using abs(base_pcl) preserves monotonic stress (BEAR >= BASE >= BULL) when base_pcl < 0
+            pcl = base_pcl + abs(base_pcl) * (pcl_mult - 1.0)
             pti = ppnr - pcl
             tax = pti * eff_tax_rate
             net_inc = pti - tax
@@ -273,7 +281,6 @@ def _forecast_quarters(
                     }
                 )
 
-    # Naive persistence benchmark: trailing 4Q Core mean repeated
     bench_rows: list[dict[str, object]] = []
     naive_vals = {m: float(trailing_4q[m].mean()) for m in FORECAST_METRICS}
     for target_period, _fq in target_quarters:
@@ -305,13 +312,13 @@ def run_all_forecasts(
             [(date(2024, 3, 31), 1), (date(2024, 6, 30), 2), (date(2024, 9, 30), 3), (date(2024, 12, 31), 4)],
         ),
         (
-            "FY25_BLIND_BACKTEST",
+            "FY25_PSEUDO_OOS",
             "2024-12-31",
             [(date(2025, 3, 31), 1), (date(2025, 6, 30), 2), (date(2025, 9, 30), 3), (date(2025, 12, 31), 4)],
         ),
         (
             "FY26_9P3_ROLLING",
-            "2026-10-31",
+            "2026-11-06",
             [(date(2026, 12, 31), 4)],
         ),
     ]
@@ -334,6 +341,7 @@ def run_all_forecasts(
     df_bench = pd.DataFrame(all_bench)
 
     with get_connection(db_path) as con:
+        con.execute("DELETE FROM forecast_runs;")
         con.register("fcst_df", df_fcst)
         con.execute(
             """
@@ -352,6 +360,7 @@ def run_all_forecasts(
             """
         )
 
+        con.execute("DELETE FROM model_benchmarks;")
         con.register("bench_df", df_bench)
         con.execute(
             """
@@ -380,7 +389,7 @@ if __name__ == "__main__":
                 """
                 SELECT scenario, SUM(forecast_usd_m)
                 FROM forecast_runs
-                WHERE run_id = 'FY25_BLIND_BACKTEST'
+                WHERE run_id = 'FY25_PSEUDO_OOS'
                   AND entity_id = ?
                   AND metric_id = 'NET_INC'
                 GROUP BY scenario
@@ -392,7 +401,7 @@ if __name__ == "__main__":
                 """
                 SELECT SUM(benchmark_usd_m)
                 FROM model_benchmarks
-                WHERE run_id = 'FY25_BLIND_BACKTEST'
+                WHERE run_id = 'FY25_PSEUDO_OOS'
                   AND entity_id = ?
                   AND metric_id = 'NET_INC';
                 """,

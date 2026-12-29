@@ -28,7 +28,6 @@ def test_required_tabs_and_live_formulas() -> None:
     wb = openpyxl.load_workbook(XLSX_PATH, data_only=False)
     assert wb.sheetnames == REQUIRED_TABS
 
-    # Verify 03_Drivers_Assumptions PiT anchors (B25:C37) are live formulas, not pasted constants
     ws_drv = wb["03_Drivers_Assumptions"]
     for row in range(25, 38):
         for col in (2, 3):
@@ -57,7 +56,7 @@ def test_required_tabs_and_live_formulas() -> None:
             assert "_xlfn." not in val
 
     ws_chk = wb["06_Checks"]
-    for row in range(5, 15):
+    for row in range(5, 17):
         val = ws_chk.cell(row=row, column=4).value
         assert isinstance(val, str) and val.startswith("=IF(ISERROR("), (
             f"06_Checks!D{row} missing hardened ISERROR IF formula: {val!r}"
@@ -65,7 +64,7 @@ def test_required_tabs_and_live_formulas() -> None:
 
 
 def test_zero_excel_errors_and_passing_audit_checks() -> None:
-    """Assert zero Excel error tokens across all cells and PASS on all 10 06_Checks."""
+    """Assert zero Excel error tokens across all cells and PASS on all 12 06_Checks."""
     wb = openpyxl.load_workbook(XLSX_PATH, data_only=True)
     for name in wb.sheetnames:
         ws = wb[name]
@@ -76,9 +75,9 @@ def test_zero_excel_errors_and_passing_audit_checks() -> None:
                         assert err not in val, f"Found {err} in {name}: {val!r}"
 
     ws_chk = wb["06_Checks"]
-    statuses = [ws_chk.cell(row=r, column=4).value for r in range(5, 15)]
+    statuses = [ws_chk.cell(row=r, column=4).value for r in range(5, 17)]
     assert all(s == "PASS" for s in statuses), f"Audit check failed: {statuses}"
-    assert ws_chk.cell(row=16, column=4).value == "PASS"
+    assert ws_chk.cell(row=18, column=4).value == "PASS"
 
 
 def test_excel_matches_python_within_1m() -> None:
@@ -99,12 +98,11 @@ def test_excel_matches_python_within_1m() -> None:
         (run_id, scen, tgt, mid): float(val) for run_id, scen, tgt, mid, val in rows
     }
 
-    # Block 2 columns on 04_Model_Forecast: C..F = FY25 Q1..Q4 BASE, H..J = FY26 Q4 BEAR/BASE/BULL
     col_targets = [
-        (3, "FY25_BLIND_BACKTEST", "BASE", date(2025, 3, 31)),
-        (4, "FY25_BLIND_BACKTEST", "BASE", date(2025, 6, 30)),
-        (5, "FY25_BLIND_BACKTEST", "BASE", date(2025, 9, 30)),
-        (6, "FY25_BLIND_BACKTEST", "BASE", date(2025, 12, 31)),
+        (3, "FY25_PSEUDO_OOS", "BASE", date(2025, 3, 31)),
+        (4, "FY25_PSEUDO_OOS", "BASE", date(2025, 6, 30)),
+        (5, "FY25_PSEUDO_OOS", "BASE", date(2025, 9, 30)),
+        (6, "FY25_PSEUDO_OOS", "BASE", date(2025, 12, 31)),
         (8, "FY26_9P3_ROLLING", "BEAR", date(2026, 12, 31)),
         (9, "FY26_9P3_ROLLING", "BASE", date(2026, 12, 31)),
         (10, "FY26_9P3_ROLLING", "BULL", date(2026, 12, 31)),

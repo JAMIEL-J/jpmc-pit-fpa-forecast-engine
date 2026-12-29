@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-29T13:43:20Z",
+  "generated_at_utc": "2026-12-29T13:56:41Z",
   "comparison_warning": null,
   "excluded_peers": [
     {
@@ -25,7 +25,9 @@
       "efficiency_ratio": 0.5242,
       "comp_ratio": 0.2986,
       "credit_cost_ratio": 0.0779,
-      "unscreened_periods": []
+      "unscreened_periods": [
+        "manual_review_completed_not_exhaustive"
+      ]
     },
     {
       "entity_id": "GS",

@@ -1,4 +1,4 @@
-"""Point-in-time integrity, forecast GAAP ties, and variance bridge tests (JPM & GS)."""
+"""Point-in-time integrity, monotonic stress, forecast GAAP ties, and variance bridge tests."""
 
 from __future__ import annotations
 
@@ -15,14 +15,14 @@ ENTITIES = ("JPM", "GS", "MS")
 
 
 @pytest.mark.parametrize("entity_id", ENTITIES)
-def test_fy25_blind_backtest_pit_cutoff(entity_id: str) -> None:
-    """FY25_BLIND_BACKTEST must use cutoff 2024-12-31 with zero look-ahead filings."""
+def test_fy25_pseudo_oos_pit_cutoff(entity_id: str) -> None:
+    """FY25_PSEUDO_OOS must use cutoff 2024-12-31 with zero look-ahead filings."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         cutoffs = con.execute(
             """
             SELECT DISTINCT cutoff_date
             FROM forecast_runs
-            WHERE run_id = 'FY25_BLIND_BACKTEST' AND entity_id = ?;
+            WHERE run_id = 'FY25_PSEUDO_OOS' AND entity_id = ?;
             """,
             [entity_id],
         ).fetchall()
@@ -37,21 +37,27 @@ def test_fy25_blind_backtest_pit_cutoff(entity_id: str) -> None:
 
 @pytest.mark.parametrize("entity_id", ENTITIES)
 def test_fy26_rolling_only_forecasts_q4(entity_id: str) -> None:
-    """FY26_9P3_ROLLING must only forecast Q4 FY26 (2026-12-31) for each entity."""
+    """FY26_9P3_ROLLING must only forecast Q4 FY26 (2026-12-31) with cutoff 2026-11-06."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
-        periods = con.execute(
+        rows = con.execute(
             """
-            SELECT DISTINCT target_period
+            SELECT DISTINCT target_period, cutoff_date
             FROM forecast_runs
             WHERE run_id = 'FY26_9P3_ROLLING' AND entity_id = ?;
             """,
             [entity_id],
         ).fetchall()
-    assert periods == [(date(2026, 12, 31),)]
+        max_pit_filing = con.execute(
+            "SELECT MAX(filing_date) FROM v_pit_2026_11_06 WHERE entity_id = ?;",
+            [entity_id],
+        ).fetchone()[0]
+
+    assert rows == [(date(2026, 12, 31), date(2026, 11, 6))]
+    assert max_pit_filing <= date(2026, 11, 6)
 
 
-def test_forecast_runs_gaap_identities() -> None:
-    """Every (run_id, entity_id, scenario, target_period) in forecast_runs must tie."""
+def test_forecast_runs_gaap_identities_and_monotonic_stress() -> None:
+    """Every row in forecast_runs must tie under GAAP and maintain BEAR >= BASE >= BULL on PCL."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         df = con.execute(
             """
@@ -74,6 +80,13 @@ def test_forecast_runs_gaap_identities() -> None:
         assert abs((row["NET_REV"] - row["NIE"] - row["PCL"]) - row["PTI"]) <= GAAP_TOLERANCE_M, idx
         assert abs((row["PTI"] - row["TAX"]) - row["NET_INC"]) <= GAAP_TOLERANCE_M, idx
 
+    # Monotonic credit stress: PCL_BEAR >= PCL_BASE >= PCL_BULL
+    pcl_piv = piv["PCL"].unstack("scenario")
+    for idx, row in pcl_piv.iterrows():
+        assert row["BEAR"] >= row["BASE"] >= row["BULL"], (
+            f"Inverted credit stress at {idx}: BEAR={row['BEAR']}, BASE={row['BASE']}, BULL={row['BULL']}"
+        )
+
 
 @pytest.mark.parametrize("entity_id", ENTITIES)
 def test_variance_bridge_reconciles_to_net_income(entity_id: str) -> None:
@@ -84,7 +97,7 @@ def test_variance_bridge_reconciles_to_net_income(entity_id: str) -> None:
             WITH bridge_q AS (
                 SELECT period_end, SUM(net_inc_impact_m) AS bridge_sum
                 FROM variance_bridge
-                WHERE run_id = 'FY25_BLIND_BACKTEST'
+                WHERE run_id = 'FY25_PSEUDO_OOS'
                   AND entity_id = ?
                   AND scenario = 'BASE'
                 GROUP BY period_end
@@ -92,14 +105,14 @@ def test_variance_bridge_reconciles_to_net_income(entity_id: str) -> None:
             fcst_ni AS (
                 SELECT target_period AS period_end, forecast_usd_m AS fcst_ni
                 FROM forecast_runs
-                WHERE run_id = 'FY25_BLIND_BACKTEST'
+                WHERE run_id = 'FY25_PSEUDO_OOS'
                   AND entity_id = ?
                   AND scenario = 'BASE'
                   AND metric_id = 'NET_INC'
             ),
             act_ni AS (
                 SELECT period_end, value_usd_m AS act_ni
-                FROM v_pit_2026_10_31
+                FROM v_pit_2026_11_06
                 WHERE entity_id = ?
                   AND segment = 'CONSOLIDATED'
                   AND fiscal_year = 2025

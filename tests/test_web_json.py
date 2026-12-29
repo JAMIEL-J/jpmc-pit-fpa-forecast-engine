@@ -75,11 +75,22 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
                 """
                 SELECT entity_id, SUM(forecast_usd_m)
                 FROM forecast_runs
-                WHERE run_id = 'FY25_BLIND_BACKTEST' AND scenario = 'BASE' AND metric_id = 'NET_INC'
+                WHERE run_id = 'FY25_PSEUDO_OOS' AND scenario = 'BASE' AND metric_id = 'NET_INC'
                 GROUP BY entity_id;
                 """
             ).fetchall()
         )
+        db_bridge = {
+            (eid, comp): float(val)
+            for eid, comp, val in con.execute(
+                """
+                SELECT entity_id, component, SUM(net_inc_impact_m)
+                FROM variance_bridge
+                WHERE run_id = 'FY25_PSEUDO_OOS' AND scenario = 'BASE'
+                GROUP BY entity_id, component;
+                """
+            ).fetchall()
+        }
 
     for p in peers_data["peers"]:
         eid = p["entity_id"]
@@ -91,3 +102,11 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
             eid = rec["entity_id"]
             assert abs(rec["reported_actual_ni_m"] - db_ni25[eid]) <= 1.0
             assert abs(rec["base_core_fcst_ni_m"] - db_fcst25[eid]) <= 1.0
+
+    for ann in vb_data["annual"]:
+        eid = ann["entity_id"]
+        expected_tot = 0.0
+        for comp in ("NII_VAR", "NIR_VAR", "NIE_COMP_VAR", "NIE_OTHER_VAR", "PCL_VAR", "TAX_VAR"):
+            assert abs(ann[comp] - db_bridge[(eid, comp)]) <= 0.1, f"{eid} {comp} drift"
+            expected_tot += db_bridge[(eid, comp)]
+        assert abs(ann["total_bridge_m"] - expected_tot) <= 0.1, f"{eid} total_bridge_m drift"

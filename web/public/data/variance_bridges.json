@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-29T13:43:20Z",
+  "generated_at_utc": "2026-12-29T13:56:41Z",
   "excluded_peers": [
     {
       "entity_id": "BAC",
@@ -18,39 +18,39 @@
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "FY25",
-      "total_bridge_m": 6523.2,
+      "total_bridge_m": 6684.5,
       "NIE_COMP_VAR": -2794.6,
-      "NIE_OTHER_VAR": -2037.8,
-      "NII_VAR": 3043.8,
+      "NIE_OTHER_VAR": -2038.0,
+      "NII_VAR": 3043.6,
       "NIR_VAR": 12660.7,
-      "PCL_VAR": -2977.2,
-      "TAX_VAR": -1371.7
+      "PCL_VAR": -2977.4,
+      "TAX_VAR": -1209.8
     },
     {
       "entity_id": "GS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "FY25",
-      "total_bridge_m": 4445.3,
+      "total_bridge_m": 4299.0,
       "NIE_COMP_VAR": -1910.6,
-      "NIE_OTHER_VAR": -1372.8,
-      "NII_VAR": 5821.0,
+      "NIE_OTHER_VAR": -1372.9,
+      "NII_VAR": 5821.1,
       "NIR_VAR": 280.5,
       "PCL_VAR": 2749.0,
-      "TAX_VAR": -1121.8
+      "TAX_VAR": -1268.1
     },
     {
       "entity_id": "MS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "FY25",
-      "total_bridge_m": 4912.5,
-      "NIE_COMP_VAR": -2670.2,
+      "total_bridge_m": 4992.6,
+      "NIE_COMP_VAR": -2670.3,
       "NIE_OTHER_VAR": -1620.0,
-      "NII_VAR": 2165.6,
+      "NII_VAR": 2165.4,
       "NIR_VAR": 8606.7,
-      "PCL_VAR": -247.8,
-      "TAX_VAR": -1321.8
+      "PCL_VAR": -191.0,
+      "TAX_VAR": -1298.2
     }
   ],
   "quarterly": [
@@ -59,156 +59,156 @@
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-03-31",
-      "total_bridge_m": 1206.3,
+      "total_bridge_m": 1249.2,
       "NIE_COMP_VAR": -983.1,
       "NIE_OTHER_VAR": 274.8,
       "NII_VAR": 173.2,
       "NIR_VAR": 2232.9,
       "PCL_VAR": -496.3,
-      "TAX_VAR": 4.8
+      "TAX_VAR": 47.9
     },
     {
       "entity_id": "JPM",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-06-30",
-      "total_bridge_m": 1885.6,
+      "total_bridge_m": 1927.5,
       "NIE_COMP_VAR": -677.9,
       "NIE_OTHER_VAR": -290.2,
       "NII_VAR": 109.2,
       "NIR_VAR": 2406.1,
       "PCL_VAR": -40.3,
-      "TAX_VAR": 378.7
+      "TAX_VAR": 420.7
     },
     {
       "entity_id": "JPM",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-09-30",
-      "total_bridge_m": 1383.5,
+      "total_bridge_m": 1425.0,
       "NIE_COMP_VAR": -555.2,
       "NIE_OTHER_VAR": -936.2,
       "NII_VAR": 866.2,
       "NIR_VAR": 3303.0,
       "PCL_VAR": -594.3,
-      "TAX_VAR": -700.0
+      "TAX_VAR": -658.3
     },
     {
       "entity_id": "JPM",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-12-31",
-      "total_bridge_m": 2047.8,
+      "total_bridge_m": 2082.8,
       "NIE_COMP_VAR": -578.4,
       "NIE_OTHER_VAR": -1086.2,
       "NII_VAR": 1895.2,
       "NIR_VAR": 4718.7,
       "PCL_VAR": -1846.3,
-      "TAX_VAR": -1055.2
+      "TAX_VAR": -1020.0
     },
     {
       "entity_id": "GS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-03-31",
-      "total_bridge_m": 684.2,
+      "total_bridge_m": 637.7,
       "NIE_COMP_VAR": -411.2,
       "NIE_OTHER_VAR": 64.3,
       "NII_VAR": 960.5,
       "NIR_VAR": -274.1,
       "PCL_VAR": 122.0,
-      "TAX_VAR": 222.7
+      "TAX_VAR": 176.1
     },
     {
       "entity_id": "GS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-06-30",
-      "total_bridge_m": 700.7,
+      "total_bridge_m": 665.9,
       "NIE_COMP_VAR": -475.9,
       "NIE_OTHER_VAR": -239.7,
       "NII_VAR": 1169.5,
       "NIR_VAR": 613.0,
       "PCL_VAR": 25.0,
-      "TAX_VAR": -391.2
+      "TAX_VAR": -426.0
     },
     {
       "entity_id": "GS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-09-30",
-      "total_bridge_m": 968.8,
+      "total_bridge_m": 932.8,
       "NIE_COMP_VAR": -444.4,
       "NIE_OTHER_VAR": -456.7,
       "NII_VAR": 1917.5,
       "NIR_VAR": 302.8,
       "PCL_VAR": 70.0,
-      "TAX_VAR": -420.4
+      "TAX_VAR": -456.3
     },
     {
       "entity_id": "GS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-12-31",
-      "total_bridge_m": 2091.6,
+      "total_bridge_m": 2062.5,
       "NIE_COMP_VAR": -579.1,
       "NIE_OTHER_VAR": -740.7,
       "NII_VAR": 1773.5,
       "NIR_VAR": -361.2,
       "PCL_VAR": 2532.0,
-      "TAX_VAR": -532.9
+      "TAX_VAR": -562.0
     },
     {
       "entity_id": "MS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-03-31",
-      "total_bridge_m": 679.8,
+      "total_bridge_m": 701.9,
       "NIE_COMP_VAR": -640.3,
       "NIE_OTHER_VAR": -162.5,
       "NII_VAR": 382.9,
       "NIR_VAR": 1283.2,
-      "PCL_VAR": -109.7,
-      "TAX_VAR": -73.8
+      "PCL_VAR": -95.5,
+      "TAX_VAR": -65.9
     },
     {
       "entity_id": "MS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-06-30",
-      "total_bridge_m": 516.5,
+      "total_bridge_m": 536.5,
       "NIE_COMP_VAR": -542.3,
       "NIE_OTHER_VAR": -407.5,
       "NII_VAR": 376.9,
       "NIR_VAR": 1396.2,
-      "PCL_VAR": -170.7,
-      "TAX_VAR": -136.1
+      "PCL_VAR": -156.5,
+      "TAX_VAR": -130.1
     },
     {
       "entity_id": "MS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-09-30",
-      "total_bridge_m": 1660.8,
+      "total_bridge_m": 1680.8,
       "NIE_COMP_VAR": -818.1,
       "NIE_OTHER_VAR": -377.5,
       "NII_VAR": 520.9,
       "NIR_VAR": 2791.5,
-      "PCL_VAR": 25.3,
-      "TAX_VAR": -481.3
+      "PCL_VAR": 39.5,
+      "TAX_VAR": -475.5
     },
     {
       "entity_id": "MS",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-12-31",
-      "total_bridge_m": 2055.4,
+      "total_bridge_m": 2073.4,
       "NIE_COMP_VAR": -669.5,
       "NIE_OTHER_VAR": -672.5,
       "NII_VAR": 884.9,
       "NIR_VAR": 3135.8,
-      "PCL_VAR": 7.3,
-      "TAX_VAR": -630.6
+      "PCL_VAR": 21.5,
+      "TAX_VAR": -626.7
     }
   ]
 }

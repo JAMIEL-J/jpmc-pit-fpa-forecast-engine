@@ -1,4 +1,4 @@
-"""GAAP arithmetic and macro data completeness tests for JPM and GS."""
+"""GAAP arithmetic and macro data completeness tests for JPM, GS, and MS."""
 
 from __future__ import annotations
 
@@ -9,26 +9,30 @@ import pytest
 
 DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
 TOLERANCE_USD_M = 1.5
-REQUIRED_FRED_SERIES = ("DFF", "DGS10", "UNRATE", "CPIAUCSL")
-REQUIRED_METRICS = {"NII", "NIR", "NET_REV", "NIE", "PCL", "PTI", "TAX", "NET_INC"}
+REQUIRED_FRED_SERIES = ("DFF", "UNRATE")
+REQUIRED_METRICS = {"NII", "NIR", "NET_REV", "NIE", "NIE_COMP", "PCL", "PTI", "TAX", "NET_INC"}
 ENTITIES = ("JPM", "GS", "MS")
 
 
-def _pivot_quarters(rows: list[tuple[object, str, float]]) -> dict[str, dict[str, float]]:
-    """Group (period_end, metric_id, value_usd_m) rows into complete quarters."""
+def _pivot_quarters_strict(
+    rows: list[tuple[object, str, float]], label: str
+) -> dict[str, dict[str, float]]:
+    """Group rows into quarters and FAIL if any quarter is missing required metrics."""
     by_period: dict[str, dict[str, float]] = {}
     for period_end, metric_id, val in rows:
+        assert val is not None, f"[{label}] NULL value for {period_end} {metric_id}"
         by_period.setdefault(str(period_end), {})[metric_id] = float(val)
-    return {
-        p: metrics
-        for p, metrics in sorted(by_period.items())
-        if REQUIRED_METRICS.issubset(metrics.keys())
-    }
+
+    for p, metrics in sorted(by_period.items()):
+        missing = REQUIRED_METRICS - set(metrics.keys())
+        assert not missing, f"[{label}] {p} missing metrics: {sorted(missing)}"
+
+    return dict(sorted(by_period.items()))
 
 
 def _assert_gaap_ties(quarters: dict[str, dict[str, float]], label: str) -> None:
     """Assert core banking P&L identities within $1.5M rounding tolerance."""
-    assert quarters, f"No complete quarters found in {label}"
+    assert quarters, f"No quarters found in {label}"
     for period, m in quarters.items():
         rev_diff = (m["NII"] + m["NIR"]) - m["NET_REV"]
         assert abs(rev_diff) <= TOLERANCE_USD_M, (
@@ -47,52 +51,57 @@ def _assert_gaap_ties(quarters: dict[str, dict[str, float]], label: str) -> None
 
 
 @pytest.mark.parametrize("entity_id", ENTITIES)
-def test_pit_2026_10_31_gaap_ties(entity_id: str) -> None:
-    """All complete quarters visible as of 2026-10-31 must tie under US GAAP."""
+def test_pit_2024_12_31_complete_and_ties(entity_id: str) -> None:
+    """All 11 quarters visible <= 2024-12-31 must be complete (no dropped PCL) and tie."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         rows = con.execute(
             """
             SELECT period_end, metric_id, value_usd_m
-            FROM v_pit_2026_10_31
+            FROM v_pit_2024_12_31
             WHERE entity_id = ? AND segment = 'CONSOLIDATED';
             """,
             [entity_id],
         ).fetchall()
-    quarters = _pivot_quarters(rows)
-    _assert_gaap_ties(quarters, f"v_pit_2026_10_31[{entity_id}]")
+    quarters = _pivot_quarters_strict(rows, f"v_pit_2024_12_31[{entity_id}]")
+    assert len(quarters) == 11
+    _assert_gaap_ties(quarters, f"v_pit_2024_12_31[{entity_id}]")
 
 
 @pytest.mark.parametrize("entity_id", ENTITIES)
-def test_all_raw_sec_quarters_gaap_ties(entity_id: str) -> None:
-    """Every complete quarter in raw_sec_line_items (latest filing) must tie."""
+def test_pit_2026_11_06_gaap_ties(entity_id: str) -> None:
+    """All 19 quarters visible as of 2026-11-06 must be complete and tie under US GAAP."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         rows = con.execute(
             """
             SELECT period_end, metric_id, value_usd_m
-            FROM raw_sec_line_items
-            WHERE entity_id = ? AND segment = 'CONSOLIDATED'
-            QUALIFY ROW_NUMBER() OVER (
-                PARTITION BY entity_id, metric_id, segment, period_end
-                ORDER BY filing_date DESC
-            ) = 1;
+            FROM v_pit_2026_11_06
+            WHERE entity_id = ? AND segment = 'CONSOLIDATED';
             """,
             [entity_id],
         ).fetchall()
-    quarters = _pivot_quarters(rows)
-    _assert_gaap_ties(quarters, f"raw_sec_line_items[{entity_id}]")
+    quarters = _pivot_quarters_strict(rows, f"v_pit_2026_11_06[{entity_id}]")
+    assert len(quarters) == 19
+    _assert_gaap_ties(quarters, f"v_pit_2026_11_06[{entity_id}]")
 
 
-def test_fred_macro_series_populated() -> None:
-    """raw_fred_macro must contain rows for DFF, DGS10, UNRATE, and CPIAUCSL."""
+def test_fred_macro_series_active_and_populated() -> None:
+    """raw_fred_macro must contain only actively used series (DFF, UNRATE) with >=2 obs/qtr."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
-        counts = dict(
-            con.execute(
-                """
-                SELECT series_id, COUNT(*)
+        series = {
+            r[0]
+            for r in con.execute("SELECT DISTINCT series_id FROM raw_fred_macro;").fetchall()
+        }
+        min_q_unrate = con.execute(
+            """
+            SELECT MIN(cnt) FROM (
+                SELECT DATE_TRUNC('quarter', obs_date) AS qtr, COUNT(*) AS cnt
                 FROM raw_fred_macro
-                GROUP BY series_id;
-                """
-            ).fetchall()
-        )
-    for series_id in REQUIRED_FRED_SERIES:
-        assert counts.get(series_id, 0) > 0, f"Missing FRED rows for {series_id}"
+                WHERE series_id = 'UNRATE'
+                  AND release_date = DATE '2026-11-06'
+                  AND obs_date <= DATE '2026-09-30'
+                GROUP BY 1
+            );
+            """
+        ).fetchone()[0]
+    assert series == set(REQUIRED_FRED_SERIES)
+    assert min_q_unrate >= 2
