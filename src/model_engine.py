@@ -138,8 +138,19 @@ def _load_pit_core_actuals(
     return piv.sort_values("period_end").reset_index(drop=True)
 
 
+def _last_complete_quarter_end(cutoff_date: str) -> str:
+    """Return the latest complete calendar quarter-end <= cutoff_date."""
+    d = date.fromisoformat(cutoff_date)
+    q_ends = (date(d.year, 3, 31), date(d.year, 6, 30), date(d.year, 9, 30), date(d.year, 12, 31))
+    completed = [q for q in q_ends if q <= d]
+    if completed:
+        return completed[-1].isoformat()
+    return date(d.year - 1, 12, 31).isoformat()
+
+
 def _load_macro_anchor(cutoff_date: str, db_path: Path | str = DB_PATH) -> dict[str, float]:
-    """Compute PiT macro anchors (DFF delta, DGS10-DFF term spread, UNRATE delta) from ALFRED."""
+    """Compute PiT macro anchors (DFF delta, UNRATE delta) over complete quarters <= cutoff."""
+    last_q_end = _last_complete_quarter_end(cutoff_date)
     with get_connection(db_path) as con:
         q_macro = con.execute(
             f"""
@@ -147,7 +158,7 @@ def _load_macro_anchor(cutoff_date: str, db_path: Path | str = DB_PATH) -> dict[
                 SELECT series_id, obs_date, value
                 FROM raw_fred_macro
                 WHERE release_date <= DATE '{cutoff_date}'
-                  AND obs_date <= DATE '{cutoff_date}'
+                  AND obs_date <= DATE '{last_q_end}'
                 QUALIFY ROW_NUMBER() OVER (
                     PARTITION BY series_id, obs_date
                     ORDER BY release_date DESC
@@ -156,7 +167,6 @@ def _load_macro_anchor(cutoff_date: str, db_path: Path | str = DB_PATH) -> dict[
             SELECT
                 DATE_TRUNC('quarter', obs_date) AS qtr,
                 AVG(CASE WHEN series_id = 'DFF' THEN value END) AS dff,
-                AVG(CASE WHEN series_id = 'DGS10' THEN value END) AS dgs10,
                 AVG(CASE WHEN series_id = 'UNRATE' THEN value END) AS unrate
             FROM latest_vintage
             GROUP BY 1
@@ -165,18 +175,15 @@ def _load_macro_anchor(cutoff_date: str, db_path: Path | str = DB_PATH) -> dict[
         ).df()
 
     dff_s = q_macro["dff"].dropna()
-    dgs10_s = q_macro["dgs10"].dropna()
     unrate_s = q_macro["unrate"].dropna()
 
     latest_dff = float(dff_s.iloc[-1])
     trailing_4q_dff = float(dff_s.iloc[-4:].mean())
-    latest_dgs10 = float(dgs10_s.iloc[-1])
     latest_unrate = float(unrate_s.iloc[-1])
     trailing_4q_unrate = float(unrate_s.iloc[-4:].mean())
 
     return {
         "dff_delta_pp": latest_dff - trailing_4q_dff,
-        "term_spread_pp": latest_dgs10 - latest_dff,
         "unrate_delta_pp": latest_unrate - trailing_4q_unrate,
     }
 
@@ -217,7 +224,6 @@ def _forecast_quarters(
             scenario.nii_rate_sens_per_pp
             * (macro["dff_delta_pp"] + scenario.rate_shift_pp)
             * (1.0 - scenario.deposit_beta)
-            + 0.015 * macro["term_spread_pp"]
         )
         pcl_mult = max(
             0.75, 1.0 + 0.35 * (macro["unrate_delta_pp"] + scenario.unrate_shift_pp)

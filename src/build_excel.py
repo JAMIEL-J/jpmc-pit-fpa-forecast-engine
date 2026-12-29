@@ -102,12 +102,13 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
             """
         ).df()
 
-        macro_q = con.execute(
+        macro_q24 = con.execute(
             """
             WITH latest_v AS (
                 SELECT series_id, obs_date, value
                 FROM raw_fred_macro
-                WHERE release_date <= DATE '2026-10-31'
+                WHERE release_date <= DATE '2024-12-31'
+                  AND obs_date <= DATE '2024-12-31'
                 QUALIFY ROW_NUMBER() OVER (
                     PARTITION BY series_id, obs_date ORDER BY release_date DESC
                 ) = 1
@@ -115,7 +116,27 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
             SELECT
                 DATE_TRUNC('quarter', obs_date) AS qtr,
                 AVG(CASE WHEN series_id = 'DFF' THEN value END) AS dff,
-                AVG(CASE WHEN series_id = 'DGS10' THEN value END) AS dgs10,
+                AVG(CASE WHEN series_id = 'UNRATE' THEN value END) AS unrate
+            FROM latest_v
+            GROUP BY 1
+            ORDER BY 1;
+            """
+        ).df()
+
+        macro_q26 = con.execute(
+            """
+            WITH latest_v AS (
+                SELECT series_id, obs_date, value
+                FROM raw_fred_macro
+                WHERE release_date <= DATE '2026-10-31'
+                  AND obs_date <= DATE '2026-09-30'
+                QUALIFY ROW_NUMBER() OVER (
+                    PARTITION BY series_id, obs_date ORDER BY release_date DESC
+                ) = 1
+            )
+            SELECT
+                DATE_TRUNC('quarter', obs_date) AS qtr,
+                AVG(CASE WHEN series_id = 'DFF' THEN value END) AS dff,
                 AVG(CASE WHEN series_id = 'UNRATE' THEN value END) AS unrate
             FROM latest_v
             GROUP BY 1
@@ -152,13 +173,14 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
     return {
         "hist": hist_piv,
         "sig_map": sig_map,
-        "macro_q": macro_q,
+        "macro_q24": macro_q24,
+        "macro_q26": macro_q26,
         "naive_fy25": dict(zip(naive_fy25["metric_id"], naive_fy25["naive_m"])),
     }
 
 
 def _build_historical_tab(
-    wb: openpyxl.Workbook, hist, sig_map: dict[tuple[str, str], float], macro_q
+    wb: openpyxl.Workbook, hist, sig_map: dict[tuple[str, str], float], macro_q24, macro_q26
 ) -> dict[str, str]:
     """Build 02_Historical_Actuals with Reported, Significant Items, Core P&L, and Macro."""
     ws = wb.create_sheet("02_Historical_Actuals")
@@ -232,19 +254,19 @@ def _build_historical_tab(
         ("CORE_PTI", "Core Pre-Tax Income", "core_pti", FMT_CCY),
         ("CORE_TAX", "Core Tax Expense", "core_tax", FMT_CCY),
         ("CORE_NET_INC", "Core Net Income", "core_ni", FMT_CCY),
-        # ALFRED Macro Quarterly Anchors (Blue inputs)
-        ("MAC_DFF", "ALFRED Fed Funds Rate (DFF, %)", "macro_dff", FMT_DEC),
-        ("MAC_DGS10", "ALFRED 10Y Treasury Yield (DGS10, %)", "macro_dgs10", FMT_DEC),
-        ("MAC_UNRATE", "ALFRED Unemployment Rate (UNRATE, %)", "macro_unrate", FMT_DEC),
+        # ALFRED Macro Quarterly Anchors (Blue inputs, vintage-isolated)
+        ("MAC_DFF_V24", "ALFRED DFF (2024-12-31 Vintage, %)", "macro24_dff", FMT_DEC),
+        ("MAC_UNRATE_V24", "ALFRED UNRATE (2024-12-31 Vintage, %)", "macro24_unrate", FMT_DEC),
+        ("MAC_DFF", "ALFRED DFF (2026-10-31 Vintage, %)", "macro26_dff", FMT_DEC),
+        ("MAC_UNRATE", "ALFRED UNRATE (2026-10-31 Vintage, %)", "macro26_unrate", FMT_DEC),
     ]
 
     metric_row: dict[str, int] = {
         mid: 5 + offset for offset, (mid, *_rest) in enumerate(row_specs)
     }
 
-    macro_by_qtr = {
-        str(r.qtr)[:7]: r for r in macro_q.itertuples(index=False)
-    }
+    macro24_by_qtr = {str(r.qtr)[:7]: r for r in macro_q24.itertuples(index=False)}
+    macro26_by_qtr = {str(r.qtr)[:7]: r for r in macro_q26.itertuples(index=False)}
 
     for mid, label, kind, num_fmt in row_specs:
         r = metric_row[mid]
@@ -267,9 +289,14 @@ def _build_historical_tab(
                 sig_m = kind.split("_", 1)[1]
                 cell.value = sig_map.get((p_str, sig_m), 0.0)
                 cell.font = FONT_INPUT
-            elif kind.startswith("macro_"):
+            elif kind.startswith("macro24_"):
                 m_attr = kind.split("_", 1)[1]
-                m_row = macro_by_qtr.get(q_ym)
+                m_row = macro24_by_qtr.get(q_ym)
+                cell.value = float(getattr(m_row, m_attr)) if m_row is not None else 0.0
+                cell.font = FONT_INPUT
+            elif kind.startswith("macro26_"):
+                m_attr = kind.split("_", 1)[1]
+                m_row = macro26_by_qtr.get(q_ym)
                 cell.value = float(getattr(m_row, m_attr)) if m_row is not None else 0.0
                 cell.font = FONT_INPUT
             elif kind == "formula":
@@ -313,7 +340,7 @@ def _build_historical_tab(
             cell = ws.cell(row=r, column=c)
             if mid == "EFF_RATIO":
                 cell.value = f"={cl}{metric_row['NIE']}/{cl}{metric_row['NET_REV']}"
-            elif kind.startswith("macro_"):
+            elif kind.startswith("macro24_") or kind.startswith("macro26_"):
                 cell.value = f"=AVERAGE({c1}{r}:{c2}{r})"
             else:
                 cell.value = f"=SUM({c1}{r}:{c2}{r})"
@@ -383,7 +410,6 @@ def _build_drivers_tab(
         ("Comp Blend Weight (Revenue-Linked)", 0.50, FMT_PCT, "50% revenue-linked comp / 50% wage-inflated base", "COMP_BLEND"),
         ("Effective Tax Rate Floor", 0.18, FMT_PCT, "Minimum effective tax rate", "TAX_FLOOR"),
         ("Effective Tax Rate Cap", 0.25, FMT_PCT, "Maximum effective tax rate", "TAX_CAP"),
-        ("Term Spread NII Sensitivity", 0.015, FMT_DEC, "NII reinvestment uplift per 100 bps DGS10-DFF spread", "TERM_SENS"),
     ]
     for i, (label, val, fmt, note, key) in enumerate(constants):
         r = 15 + i
@@ -434,6 +460,10 @@ def _build_drivers_tab(
         c.number_format = "yyyy-mm-dd"
     ws.cell(row=24, column=4, value="Q3 FY26 actual (filed 2026-11-03) used strictly for 9M baseline").font = FONT_SUBTITLE
 
+    # Unweighted mean of the 4 quarterly Core NIR means (matches Python _nir_seasonal_weights)
+    nir_4q_mean_25 = f"AVERAGE({_q_avg('CORE_NIR', q1_25_cols)},{_q_avg('CORE_NIR', q2_25_cols)},{_q_avg('CORE_NIR', q3_25_cols)},{_q_avg('CORE_NIR', q4_25_cols)})"
+    nir_4q_mean_26 = f"AVERAGE({_q_avg('CORE_NIR', q1_26_cols)},{_q_avg('CORE_NIR', q2_26_cols)},{_q_avg('CORE_NIR', q3_26_cols)},{_q_avg('CORE_NIR', q4_26_cols)})"
+
     live_anchors = [
         ("Trailing 4Q Core NII ($M)", f"=AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_NII')}:{c25_t4}{_r('CORE_NII')})", f"=AVERAGE('02_Historical_Actuals'!{c26_t1}{_r('CORE_NII')}:{c26_t4}{_r('CORE_NII')})", FMT_CCY, "BASE_NII"),
         ("Trailing 4Q Core NIR ($M)", f"=AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_NIR')}:{c25_t4}{_r('CORE_NIR')})", f"=AVERAGE('02_Historical_Actuals'!{c26_t1}{_r('CORE_NIR')}:{c26_t4}{_r('CORE_NIR')})", FMT_CCY, "BASE_NIR"),
@@ -442,13 +472,12 @@ def _build_drivers_tab(
         ("Trailing 4Q Core PCL ($M)", f"=AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_PCL')}:{c25_t4}{_r('CORE_PCL')})", f"=AVERAGE('02_Historical_Actuals'!{c26_t1}{_r('CORE_PCL')}:{c26_t4}{_r('CORE_PCL')})", FMT_CCY, "BASE_PCL"),
         ("Trailing 4Q Core Comp Ratio", f"=SUM('02_Historical_Actuals'!{c25_t1}{_r('CORE_NIE_COMP')}:{c25_t4}{_r('CORE_NIE_COMP')})/SUM('02_Historical_Actuals'!{c25_t1}{_r('CORE_NET_REV')}:{c25_t4}{_r('CORE_NET_REV')})", f"=SUM('02_Historical_Actuals'!{c26_t1}{_r('CORE_NIE_COMP')}:{c26_t4}{_r('CORE_NIE_COMP')})/SUM('02_Historical_Actuals'!{c26_t1}{_r('CORE_NET_REV')}:{c26_t4}{_r('CORE_NET_REV')})", FMT_PCT, "COMP_RATIO"),
         ("Trailing 4Q Effective Tax Rate", f"=SUM('02_Historical_Actuals'!{c25_t1}{_r('CORE_TAX')}:{c25_t4}{_r('CORE_TAX')})/SUM('02_Historical_Actuals'!{c25_t1}{_r('CORE_PTI')}:{c25_t4}{_r('CORE_PTI')})", f"=SUM('02_Historical_Actuals'!{c26_t1}{_r('CORE_TAX')}:{c26_t4}{_r('CORE_TAX')})/SUM('02_Historical_Actuals'!{c26_t1}{_r('CORE_PTI')}:{c26_t4}{_r('CORE_PTI')})", FMT_PCT, "TAX_RAW"),
-        ("ALFRED DFF Delta (pp)", f"='02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_DFF')}-AVERAGE('02_Historical_Actuals'!{hist_map['2024-03-31']}{_r('MAC_DFF')}:{hist_map['2024-12-31']}{_r('MAC_DFF')})", f"='02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_DFF')}-AVERAGE('02_Historical_Actuals'!{hist_map['2025-12-31']}{_r('MAC_DFF')}:{hist_map['2026-09-30']}{_r('MAC_DFF')})", FMT_DEC, "DFF_DELTA"),
-        ("ALFRED Term Spread (DGS10 - DFF, pp)", f"='02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_DGS10')}-'02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_DFF')}", f"='02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_DGS10')}-'02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_DFF')}", FMT_DEC, "TERM_SPREAD"),
-        ("ALFRED UNRATE Delta (pp)", f"='02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_UNRATE')}-AVERAGE('02_Historical_Actuals'!{hist_map['2024-03-31']}{_r('MAC_UNRATE')}:{hist_map['2024-12-31']}{_r('MAC_UNRATE')})", f"='02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_UNRATE')}-AVERAGE('02_Historical_Actuals'!{hist_map['2025-12-31']}{_r('MAC_UNRATE')}:{hist_map['2026-09-30']}{_r('MAC_UNRATE')})", FMT_DEC, "UNRATE_DELTA"),
-        ("Core NIR Seasonal Weight Q1", f"={_q_avg('CORE_NIR', q1_25_cols)}/AVERAGE('02_Historical_Actuals'!{h25_1}{_r('CORE_NIR')}:{h25_n}{_r('CORE_NIR')})", f"={_q_avg('CORE_NIR', q1_26_cols)}/AVERAGE('02_Historical_Actuals'!{h26_1}{_r('CORE_NIR')}:{h26_n}{_r('CORE_NIR')})", FMT_DEC, "NIR_W1"),
-        ("Core NIR Seasonal Weight Q2", f"={_q_avg('CORE_NIR', q2_25_cols)}/AVERAGE('02_Historical_Actuals'!{h25_1}{_r('CORE_NIR')}:{h25_n}{_r('CORE_NIR')})", f"={_q_avg('CORE_NIR', q2_26_cols)}/AVERAGE('02_Historical_Actuals'!{h26_1}{_r('CORE_NIR')}:{h26_n}{_r('CORE_NIR')})", FMT_DEC, "NIR_W2"),
-        ("Core NIR Seasonal Weight Q3", f"={_q_avg('CORE_NIR', q3_25_cols)}/AVERAGE('02_Historical_Actuals'!{h25_1}{_r('CORE_NIR')}:{h25_n}{_r('CORE_NIR')})", f"={_q_avg('CORE_NIR', q3_26_cols)}/AVERAGE('02_Historical_Actuals'!{h26_1}{_r('CORE_NIR')}:{h26_n}{_r('CORE_NIR')})", FMT_DEC, "NIR_W3"),
-        ("Core NIR Seasonal Weight Q4", f"={_q_avg('CORE_NIR', q4_25_cols)}/AVERAGE('02_Historical_Actuals'!{h25_1}{_r('CORE_NIR')}:{h25_n}{_r('CORE_NIR')})", f"={_q_avg('CORE_NIR', q4_26_cols)}/AVERAGE('02_Historical_Actuals'!{h26_1}{_r('CORE_NIR')}:{h26_n}{_r('CORE_NIR')})", FMT_DEC, "NIR_W4"),
+        ("ALFRED DFF Delta (pp)", f"='02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_DFF_V24')}-AVERAGE('02_Historical_Actuals'!{hist_map['2024-03-31']}{_r('MAC_DFF_V24')}:{hist_map['2024-12-31']}{_r('MAC_DFF_V24')})", f"='02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_DFF')}-AVERAGE('02_Historical_Actuals'!{hist_map['2025-12-31']}{_r('MAC_DFF')}:{hist_map['2026-09-30']}{_r('MAC_DFF')})", FMT_DEC, "DFF_DELTA"),
+        ("ALFRED UNRATE Delta (pp)", f"='02_Historical_Actuals'!{hist_map['2024-12-31']}{_r('MAC_UNRATE_V24')}-AVERAGE('02_Historical_Actuals'!{hist_map['2024-03-31']}{_r('MAC_UNRATE_V24')}:{hist_map['2024-12-31']}{_r('MAC_UNRATE_V24')})", f"='02_Historical_Actuals'!{hist_map['2026-09-30']}{_r('MAC_UNRATE')}-AVERAGE('02_Historical_Actuals'!{hist_map['2025-12-31']}{_r('MAC_UNRATE')}:{hist_map['2026-09-30']}{_r('MAC_UNRATE')})", FMT_DEC, "UNRATE_DELTA"),
+        ("Core NIR Seasonal Weight Q1", f"={_q_avg('CORE_NIR', q1_25_cols)}/{nir_4q_mean_25}", f"={_q_avg('CORE_NIR', q1_26_cols)}/{nir_4q_mean_26}", FMT_DEC, "NIR_W1"),
+        ("Core NIR Seasonal Weight Q2", f"={_q_avg('CORE_NIR', q2_25_cols)}/{nir_4q_mean_25}", f"={_q_avg('CORE_NIR', q2_26_cols)}/{nir_4q_mean_26}", FMT_DEC, "NIR_W2"),
+        ("Core NIR Seasonal Weight Q3", f"={_q_avg('CORE_NIR', q3_25_cols)}/{nir_4q_mean_25}", f"={_q_avg('CORE_NIR', q3_26_cols)}/{nir_4q_mean_26}", FMT_DEC, "NIR_W3"),
+        ("Core NIR Seasonal Weight Q4", f"={_q_avg('CORE_NIR', q4_25_cols)}/{nir_4q_mean_25}", f"={_q_avg('CORE_NIR', q4_26_cols)}/{nir_4q_mean_26}", FMT_DEC, "NIR_W4"),
     ]
 
     for i, (label, expr25, expr26, fmt, key) in enumerate(live_anchors):
@@ -464,7 +493,7 @@ def _build_drivers_tab(
         refs[f"{key}_26"] = f"03_Drivers_Assumptions!$C${r}"
 
     # Naive Benchmark Reference (FY25 Trailing-4Q Core Persistence)
-    r_naive = 40
+    r_naive = 39
     ws.cell(row=r_naive, column=1, value="FY25 Naive Persistence Benchmark (4x Trailing 4Q Core NI)").font = FONT_FORMULA_BOLD
     c_n = ws.cell(row=r_naive, column=2, value=f"=4*AVERAGE('02_Historical_Actuals'!{c25_t1}{_r('CORE_NET_INC')}:{c25_t4}{_r('CORE_NET_INC')})")
     c_n.font = FONT_LINK_BOLD
@@ -503,11 +532,10 @@ def _write_forecast_column(
     comp_ratio = refs[f"COMP_RATIO_{run_suffix}"]
     tax_raw = refs[f"TAX_RAW_{run_suffix}"]
     dff_delta = refs[f"DFF_DELTA_{run_suffix}"]
-    term_sp = refs[f"TERM_SPREAD_{run_suffix}"]
     unrate_d = refs[f"UNRATE_DELTA_{run_suffix}"]
     nir_w = refs[f"NIR_W{q_num}_{run_suffix}"]
 
-    _set("NII", f"={base_nii}*(1+{sens}*({dff_delta}+{rshift})*(1-{beta})+{refs['TERM_SENS']}*{term_sp})")
+    _set("NII", f"={base_nii}*(1+{sens}*({dff_delta}+{rshift})*(1-{beta}))")
     _set("NIR", f"={base_nir}*{nir_w}*{nir_g}")
     _set("NET_REV", f"={cl}{row_map['NII']}+{cl}{row_map['NIR']}", bold=True)
     _set("NIE_COMP", f"={refs['COMP_BLEND']}*({cl}{row_map['NET_REV']}*{comp_ratio})+(1-{refs['COMP_BLEND']})*({base_comp}*{wage_i})")
@@ -941,6 +969,8 @@ def _build_checks_tab(
         ("Variance Bridge Reconciliation", "05_Variance_Bridge (Q1-Q4 & FY25)", f"=SUMPRODUCT(ABS('05_Variance_Bridge'!C{bridge_rows['BRIDGE_DIFF']}:G{bridge_rows['BRIDGE_DIFF']}))", '<1.5'),
         ("Forecast Plausibility: Min Quarterly NI > $1B", "04_Model_Forecast Block 1", f"=MIN('04_Model_Forecast'!C{fcst_map['B1_ROW_NET_INC']}:L{fcst_map['B1_ROW_NET_INC']})", '>1000'),
         ("Valid Active Scenario Selected", "03_Drivers_Assumptions!$C$4", "=IF(OR('03_Drivers_Assumptions'!$C$4=\"BASE\",'03_Drivers_Assumptions'!$C$4=\"BULL\",'03_Drivers_Assumptions'!$C$4=\"BEAR\"),1,0)", '=1'),
+        ("Driver Bounds: Deposit Beta in [0, 1]", "03_Drivers_Assumptions!B7:D7", "=IF(AND(MIN('03_Drivers_Assumptions'!B7:D7)>=0,MAX('03_Drivers_Assumptions'!B7:D7)<=1),1,0)", '=1'),
+        ("Driver Bounds: Comp Blend in [0,1] & Tax Floor<=Cap", "03_Drivers_Assumptions!B17:B19", "=IF(AND('03_Drivers_Assumptions'!B17>=0,'03_Drivers_Assumptions'!B17<=1,'03_Drivers_Assumptions'!B18<='03_Drivers_Assumptions'!B19),1,0)", '=1'),
     ]
 
     for i, (cat, scope, expr, cond) in enumerate(residual_checks):
@@ -1023,7 +1053,7 @@ def build_workbook(db_path: Path | str = DB_PATH, out_path: Path | str = OUTPUT_
     wb = openpyxl.Workbook()
     default_ws = wb.active
 
-    hist_map = _build_historical_tab(wb, data["hist"], data["sig_map"], data["macro_q"])
+    hist_map = _build_historical_tab(wb, data["hist"], data["sig_map"], data["macro_q24"], data["macro_q26"])
     refs = _build_drivers_tab(wb, hist_map, data["naive_fy25"])
     fcst_map = _build_forecast_tab(wb, hist_map, refs)
     bridge_rows = _build_variance_bridge_tab(wb, hist_map, fcst_map)

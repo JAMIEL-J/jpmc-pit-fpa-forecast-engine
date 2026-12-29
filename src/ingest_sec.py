@@ -32,6 +32,8 @@ SIGNIFICANT_ITEMS: list[tuple[str, str, str, str, float, str, str]] = [
     ("JPM", "2024-06-30", "NIE", "JPMorgan Chase Foundation contribution", 1000.0, "2024-08-02", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
     ("JPM", "2025-12-31", "PCL", "Apple Card forward-purchase provision", 2200.0, "2026-02-13", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
     ("JPM", "2026-06-30", "NIR", "Visa ($4.6B) and equity ($1.0B) gains", 5600.0, "2026-08-06", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
+    ("GS", "2023-06-30", "NIE", "GreenSky consumer goodwill impairment (10-K/10-Q)", 504.0, "2023-08-03", "https://www.sec.gov/edgar/browse/?CIK=0000886982"),
+    ("GS", "2023-09-30", "NIE", "GreenSky intangible assets write-down (10-K/10-Q)", 506.0, "2023-11-03", "https://www.sec.gov/edgar/browse/?CIK=0000886982"),
     ("GS", "2023-12-31", "NIE", "FDIC special assessment", 529.0, "2024-02-23", "https://www.sec.gov/edgar/browse/?CIK=0000886982"),
     ("GS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 71.0, "2024-05-03", "https://www.sec.gov/edgar/browse/?CIK=0000886982"),
 ]

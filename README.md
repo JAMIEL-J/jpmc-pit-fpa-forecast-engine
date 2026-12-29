@@ -1,67 +1,68 @@
-# JPMC & GS Point-in-Time Core FP&A Forecast & Variance Engine (`jpmc-pit-fpa-forecast-engine`)
+# JPM & GS Point-in-Time FP&A Forecast & Variance Engine (`jpmc-pit-fpa-forecast-engine`)
 
 ## 1. Executive Summary
 
-This repository implements an auditable, point-in-time (PiT) corporate FP&A forecasting and variance engine for **JPMorgan Chase (`JPM`)** and **Goldman Sachs (`GS`)** built strictly from public **SEC EDGAR** (`10-K`/`10-Q`/`10-K/A`/`10-Q/A` XBRL Company Facts) and **ALFRED** real-time macro vintages (`alfredgraph.csv`).
+This repository implements a point-in-time (PiT) corporate FP&A forecasting and variance engine for **JPMorgan Chase (`JPM`)** and **Goldman Sachs (`GS`)** (**US GAAP only**) using public **SEC EDGAR** (`10-K`/`10-Q`/`10-K/A`/`10-Q/A` XBRL Company Facts), **ALFRED** real-time macro vintages (`alfredgraph.csv`), and a **manually curated `significant_items` table** sourced from `10-Q`/`10-K`/earnings disclosures.
 
-To prevent one-off gains and charges from distorting run-rates and seasonal weights, the engine separates **Reported GAAP** from **Core P&L** via a `significant_items` table (stripping JPM's Visa gains, First Republic bargain purchase gain, FDIC special assessments, Foundation contribution, and Apple Card provision, as well as GS's FDIC special assessments).
-
-- **FY25 Pseudo-Out-of-Sample Backtest (Cutoff `2024-12-31`):**
-  - **JPM:** Core `BASE` Forecast Net Income = **$50,173.0M** vs. Reported Actual = **$57,048.0M** (-12.1% vs. Naive Trailing-4Q Core Persistence **$51,350.3M** / -10.0%).
-  - **GS:** Core `BASE` Forecast Net Income = **$12,701.5M** vs. Reported Actual = **$17,176.0M** (-26.1%, outperforming Naive Trailing-4Q Core Persistence **$12,503.3M** / -27.2%).
-- **FY26 9+3 Rolling Forecast (Q4 calibrated at `2026-10-31`):**
-  - **JPM** (`9M Actual = $52,954.0M`): **$65,841.6M (BEAR)** / **$67,727.4M (BASE)** / **$68,897.7M (BULL)**
-  - **GS** (`9M Actual = $17,552.0M`): **$21,481.5M (BEAR)** / **$22,003.0M (BASE)** / **$22,422.5M (BULL)**
+Every forecast line in `output/JPMC_FY25_FY26_FPA_Model.xlsx` is parity-verified against DuckDB `forecast_runs` within **$1.0M** via automated self-tests (`pytest`).
 
 ---
 
-## 2. JPM FY25 Variance Story (Core `BASE` Forecast vs. Reported Actuals)
+## 2. Rolling-Origin & Pseudo-Out-of-Sample Backtest Results (Model vs. Naive Persistence)
 
-| Metric | FY25 Core Forecast (`BASE`) | FY25 Reported Actual | Actual − Forecast ($M) |
-| :--- | ---: | ---: | ---: |
-| Net Interest Income (`NII`) | 91,866.4 | 95,443.0 | +3,576.6 |
-| Noninterest Revenue (`NIR`) | 74,343.3 | 87,004.0 | +12,660.7 |
-| **Net Revenue (`NET_REV`)** | **166,209.7** | **182,447.0** | **+16,237.3** |
-| Compensation & Benefits (`NIE_COMP`) | 51,610.7 | 54,487.0 | +2,876.3 |
-| Other Noninterest Expense (`NIE_OTHER`) | 39,115.0 | 41,153.0 | +2,038.0 |
-| **Total Noninterest Expense (`NIE`)** | **90,725.7** | **95,640.0** | **+4,914.3** |
-| **PPNR** | **75,484.0** | **86,807.0** | **+11,323.0** |
-| Provision for Credit Losses (`PCL`) | 11,234.6 | 14,212.0 | +2,977.4 |
-| Pre-Tax Income (`PTI`) | 64,249.4 | 72,595.0 | +8,345.6 |
-| Income Tax Expense (`TAX`) | 14,076.4 | 15,547.0 | +1,470.6 |
-| **Net Income (`NET_INC`)** | **50,173.0** | **57,048.0** | **+6,875.0** |
+All four entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Persistence** baseline (repeating the trailing 4-quarter Core mean). **Key takeaway:** On JPM FY25, the driver model underperformed naive persistence (`-11.4%` vs. `-10.0%` against Reported Actuals; `-14.0%` vs. `-12.5%` against Core Actuals excluding the `$2.2B` Apple Card provision), while on GS it improved on naive persistence by ~1.3–1.4 percentage points across large absolute misses (`-25.9%` in FY25, `-38.3%` in FY24).
 
-**Additive Net Income Variance Bridge ($M):** `NII_VAR` **+$3,576.6M** + `NIR_VAR` **+$12,660.7M** + `NIE_COMP_VAR` **-$2,876.3M** + `NIE_OTHER_VAR` **-$2,038.0M** + `PCL_VAR` **-$2,977.4M** + `TAX_VAR` **-$1,470.6M** = **+$6,875.0M** ($0.0M residual).
+| Entity | Backtest Period (Cutoff) | `BASE` Core Forecast ($M) | Naive Persistence ($M) | Reported Actual ($M) | `BASE` Err vs. Reported | Naive Err vs. Reported |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| **JPM** | FY24 (`2023-12-31`) | 48,858.8 | 48,833.9 | 58,471.0 | -16.4% | -16.5% |
+| **JPM** | FY25 (`2024-12-31`) | 50,525.4 | 51,350.3 | 57,048.0 | -11.4% | -10.0% |
+| **GS** | FY24 (`2023-12-31`) | 8,802.9 | 8,615.1 | 14,276.0 | -38.3% | -39.7% |
+| **GS** | FY25 (`2024-12-31`) | 12,730.8 | 12,503.3 | 17,176.0 | -25.9% | -27.2% |
 
-> **Key FP&A Insight:** Stripping one-off charges from the 2024 baseline reveals that both Compensation (-$2.88B) and Non-Comp Expense (-$2.04B) ran above Core run-rate as JPM scaled into higher-than-expected 2025 revenue, while Q4 '25 PCL includes the $2.2B Apple Card forward-purchase provision.
+*Core-vs-Core comparison for JPM FY25 (stripping Q4 '25 `$2,200M` Apple Card provision from actuals, `Core Actual = $58,717.9M`):* `BASE` Forecast error is **`-14.0%`** vs. Naive **`-12.5%`**.
 
----
+### Why the Driver Model Underperformed Naive Persistence on JPM FY25
 
-## 3. Multi-Bank Peer Comparison (`JPM` vs. `GS`, FY25 Actuals)
-
-| Entity | FY25 Actual Net Rev ($M) | Efficiency Ratio (`NIE / NET_REV`) | Comp Ratio (`NIE_COMP / NET_REV`) | Core `BASE` Err | Naive Err |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **JPM** | 182,447.0 | 52.4% | 29.9% | -12.1% | -10.0% |
-| **GS** | 58,283.0 | 64.4% | 32.4% | -26.1% | -27.2% |
+| Metric | FY25 Core `BASE` Fcst ($M) | FY25 Reported Actual ($M) | Actual − Forecast ($M) | Driver Diagnosis |
+| :--- | ---: | ---: | ---: | :--- |
+| `NII` | 92,399.4 | 95,443.0 | +3,043.6 | `DFF` rate-cut drag formula penalized NII; actual asset/mix resilience held NII higher |
+| `NIR` | 74,343.3 | 87,004.0 | +12,660.7 | Fixed `3%` growth on ex-Visa Core baseline missed 2025 IB & Markets rebound |
+| `NET_REV` | **166,742.7** | **182,447.0** | **+15,704.3** | Revenue miss drove the entire Net Income gap |
+| `NIE_COMP` | 51,692.4 | 54,487.0 | +2,794.6 | Actual compensation exceeded the 50/50 comp-ratio + 3% wage blend |
+| `NIE_OTHER` | 39,115.0 | 41,153.0 | +2,038.0 | Actual non-comp exceeded Core ex-FDIC/Foundation baseline + 2.5% inflation |
+| `PCL` | 11,234.6 | 14,212.0 | +2,977.4 | Includes Q4 '25 `$2,200M` Apple Card forward-purchase provision |
+| `TAX` | 14,175.3 | 15,547.0 | +1,371.7 | Higher taxable income |
+| **`NET_INC`** | **50,525.4** | **57,048.0** | **+6,522.6** | **Reconciled exactly by `variance_bridge` (`$0.0M` residual)** |
 
 ---
 
-## 4. Architecture, Excel Auditability & Model Risk Governance (SR 26-2)
+## 3. FY26 9+3 Rolling Forecast (`JPM` & `GS`)
 
-- **ALFRED Real-Time Vintages:** `src/ingest_fred.py` pulls `alfredgraph.csv` snapshots at `vintage_date` (`2023-12-31`, `2024-12-31`, `2025-12-31`, `2026-10-31`) so `UNRATE`, `DFF`, and `DGS10` reflect exact values known on each cutoff date.
-- **Excel Live-Formula Architecture (`output/JPMC_FY25_FY26_FPA_Model.xlsx`):**
-  - **Blue:** Reported SEC actuals, `significant_items`, ALFRED macro series (`02_Historical_Actuals`), and editable scenario parameters (`03_Drivers_Assumptions`).
-  - **Green / Black:** All PiT calibration anchors (`BASE_NII`, `COMP_RATIO`, `NIR_W1..W4`, `DFF_DELTA`, `TERM_SPREAD`, `UNRATE_DELTA`), forecast lines, variance bridge, and `06_Checks` are **live Excel formulas** (`INDEX/MATCH`, `SUM`, `SUMPRODUCT`, `IF(ISERROR(...))`, `MIN`, `MAX`). Recalculated headlessly via LibreOffice.
-  - **Hardened `06_Checks`:** Requires all 8 checks (GAAP ties, bridge tie, positive NI plausibility, valid scenario, zero errors) to explicitly equal `"PASS"`.
-- **Governance (Federal Reserve SR 26-2):** Aligned with **SR 26-2** (issued April 17, 2026, superseding SR 11-7): deterministic driver spreadsheets sit under materiality-based governance while maintaining sound development, independent `pytest` verification, rolling-origin / naive-benchmark outcome analysis, and explicit v1 limitations.
+| Entity | 9M FY26 Actual ($M) | FY26 `BEAR` ($M) | FY26 `BASE` ($M) | FY26 `BULL` ($M) |
+| :--- | ---: | ---: | ---: | ---: |
+| **JPM** | 52,954.0 | 65,435.9 | 67,346.6 | 68,504.4 |
+| **GS** | 17,552.0 | 21,420.2 | 21,945.4 | 22,363.1 |
+
+*PiT Note:* Q4 FY26 driver calibration (`v_pit_2026_10_31` and complete ALFRED macro quarters through `2026-09-30`) strictly excludes filings after `2026-10-31`. JPM's Q3 FY26 `10-Q` (filed `2026-11-03`) and GS's Q3 FY26 `10-Q` (filed `2026-11-02`) are used strictly for the reported 9M actual baseline.
+
+---
+
+## 4. Architecture, Excel Parity & Governance (SR 26-2)
+
+- **ALFRED Real-Time Vintages:** `src/ingest_fred.py` pulls `alfredgraph.csv` at `vintage_date` (`2023-12-31`, `2024-12-31`, `2025-12-31`, `2026-10-31`) over complete calendar quarters.
+- **Excel Live-Formula Workbook (`output/JPMC_FY25_FY26_FPA_Model.xlsx`):**
+  - Blue inputs only on `02_Historical_Actuals` and `03_Drivers_Assumptions`. All PiT calibration anchors (`BASE_NII`, `COMP_RATIO`, `NIR_W1..W4`, `DFF_DELTA`, `UNRATE_DELTA`), forecast lines, variance bridge, and `06_Checks` are **live Excel formulas** recalculated via LibreOffice.
+  - `06_Checks` enforces `ISERROR` guards, GAAP/bridge ties, positive NI plausibility, valid scenario selection, and parameter bounds (`deposit_beta` and `comp_blend` in `[0, 1]`, `tax_floor <= tax_cap`).
+  - Automated self-tests (`pytest -v`) verify **Python-vs-Excel parity within `$1.0M`** across every forecast line.
+- **Governance (Federal Reserve SR 26-2):** Aligned with **SR 26-2** (April 17, 2026, superseding SR 11-7): deterministic driver spreadsheets fall under materiality-based governance with transparent assumptions, naive-benchmark outcome analysis, and explicit limitations.
 
 ---
 
 ## 5. Known Limitations (v1)
 
-1. **Consolidated Scope & US-GAAP Only:** v1 covers consolidated `JPM` and `GS`; segment-level drivers (`CCB`, `CIB`, `AWM`) and IFRS 9 multi-bank adapters (`HSBC`, `STAN`) are slated for v2.
-2. **Q3 FY26 Filing Timing:** JPM's Q3 FY26 `10-Q` (`2026-09-30`) was filed `2026-11-03` (GS `2026-11-02`), 2–3 days after the `2026-10-31` cutoff; Q4 calibration strictly uses `<= 2026-10-31`, while the 9M baseline includes Q3 reported actuals.
-3. **NII & PCL Structural Simplification:** Rate sensitivity (`0.035`) and `UNRATE` PCL multiplier (`0.35`) are calibrated heuristics rather than balance-sheet-level repricing / ASC 326 vintage loss curves.
+1. **Manual Significant Items Curation:** `significant_items` are manually curated from SEC filings/earnings releases rather than auto-parsed from XBRL footnotes, and GS's 2023–2025 consumer/CRE items may omit smaller adjustments.
+2. **US GAAP Consolidated Only:** Covers `JPM` and `GS` only; segment-level drivers (`CCB`, `CIB`, `AWM`) and IFRS 9 banks (`HSBC`, `STAN`) are out of scope for v1.
+3. **Un-calibrated Driver Coefficients:** `nii_rate_sens_per_pp` (`0.035`) and `pcl_unrate_mult` (`0.35`) are heuristic parameters rather than balance-sheet repricing or ASC 326 vintage loss models.
 
 ---
 
