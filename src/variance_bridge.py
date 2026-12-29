@@ -10,7 +10,8 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection, init_db
 
-ENTITIES = ("JPM", "GS")
+# Excluded: BAC (Q1'23 custom `bac:` PCL tag, $134M gap) and C (no 2026 companyfacts, composite PCL gap)
+ENTITIES = ("JPM", "GS", "MS")
 
 BRIDGE_COMPONENTS = (
     ("NII_VAR", "NII", 1.0),
@@ -150,25 +151,40 @@ if __name__ == "__main__":
                     SUM(CASE WHEN metric_id = 'NET_REV' THEN value_usd_m END) AS act_rev,
                     SUM(CASE WHEN metric_id = 'NIE' THEN value_usd_m END) AS act_nie,
                     SUM(CASE WHEN metric_id = 'NIE_COMP' THEN value_usd_m END) AS act_comp,
+                    SUM(CASE WHEN metric_id = 'PCL' THEN value_usd_m END) AS act_pcl,
                     SUM(CASE WHEN metric_id = 'NET_INC' THEN value_usd_m END) AS act_ni
                 FROM v_pit_2026_10_31
                 WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025
                 GROUP BY entity_id
             ),
-            fcst AS (
-                SELECT
-                    entity_id,
-                    SUM(CASE WHEN metric_id = 'NET_INC' THEN forecast_usd_m END) AS fcst_ni
+            fcst25 AS (
+                SELECT entity_id, SUM(forecast_usd_m) AS fcst_ni
                 FROM forecast_runs
-                WHERE run_id = 'FY25_BLIND_BACKTEST' AND scenario = 'BASE'
+                WHERE run_id = 'FY25_BLIND_BACKTEST' AND scenario = 'BASE' AND metric_id = 'NET_INC'
                 GROUP BY entity_id
             ),
-            bench AS (
-                SELECT
-                    entity_id,
-                    SUM(CASE WHEN metric_id = 'NET_INC' THEN benchmark_usd_m END) AS naive_ni
+            bench25 AS (
+                SELECT entity_id, SUM(benchmark_usd_m) AS naive_ni
                 FROM model_benchmarks
-                WHERE run_id = 'FY25_BLIND_BACKTEST' AND benchmark_name = 'TRAILING_4Q_NAIVE'
+                WHERE run_id = 'FY25_BLIND_BACKTEST' AND benchmark_name = 'TRAILING_4Q_NAIVE' AND metric_id = 'NET_INC'
+                GROUP BY entity_id
+            ),
+            act24 AS (
+                SELECT entity_id, SUM(value_usd_m) AS act_ni24
+                FROM v_pit_2026_10_31
+                WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2024 AND metric_id = 'NET_INC'
+                GROUP BY entity_id
+            ),
+            fcst24 AS (
+                SELECT entity_id, SUM(forecast_usd_m) AS fcst_ni24
+                FROM forecast_runs
+                WHERE run_id = 'FY24_ROLLING_ORIGIN' AND scenario = 'BASE' AND metric_id = 'NET_INC'
+                GROUP BY entity_id
+            ),
+            bench24 AS (
+                SELECT entity_id, SUM(benchmark_usd_m) AS naive_ni24
+                FROM model_benchmarks
+                WHERE run_id = 'FY24_ROLLING_ORIGIN' AND benchmark_name = 'TRAILING_4Q_NAIVE' AND metric_id = 'NET_INC'
                 GROUP BY entity_id
             )
             SELECT
@@ -176,16 +192,22 @@ if __name__ == "__main__":
                 a.act_rev,
                 a.act_nie / a.act_rev * 100.0 AS eff_pct,
                 a.act_comp / a.act_rev * 100.0 AS comp_pct,
-                (f.fcst_ni - a.act_ni) / a.act_ni * 100.0 AS fcst_err_pct,
-                (b.naive_ni - a.act_ni) / a.act_ni * 100.0 AS naive_err_pct
+                a.act_pcl / a.act_rev * 100.0 AS pcl_pct,
+                (f24.fcst_ni24 - a24.act_ni24) / a24.act_ni24 * 100.0 AS err24_pct,
+                (b24.naive_ni24 - a24.act_ni24) / a24.act_ni24 * 100.0 AS nerr24_pct,
+                (f25.fcst_ni - a.act_ni) / a.act_ni * 100.0 AS err25_pct,
+                (b25.naive_ni - a.act_ni) / a.act_ni * 100.0 AS nerr25_pct
             FROM act a
-            JOIN fcst f USING (entity_id)
-            JOIN bench b USING (entity_id)
-            ORDER BY CASE a.entity_id WHEN 'JPM' THEN 1 ELSE 2 END;
+            JOIN fcst25 f25 USING (entity_id)
+            JOIN bench25 b25 USING (entity_id)
+            JOIN act24 a24 USING (entity_id)
+            JOIN fcst24 f24 USING (entity_id)
+            JOIN bench24 b24 USING (entity_id)
+            ORDER BY CASE a.entity_id WHEN 'JPM' THEN 1 WHEN 'GS' THEN 2 ELSE 3 END;
             """
         ).fetchall()
 
-    print("\nSide-by-Side FY25 Actuals & Core BASE vs. Naive Error (JPM vs. GS):")
-    print(f"  {'Entity':6s} {'FY25 Net Rev ($M)':>18s} {'Eff Ratio':>11s} {'Comp Ratio':>11s} {'BASE Err':>10s} {'Naive Err':>11s}")
-    for eid, rev, eff_p, comp_p, err_p, n_err_p in rows:
-        print(f"  {eid:6s} {rev:18,.1f} {eff_p:10.1f}% {comp_p:10.1f}% {err_p:+9.1f}% {n_err_p:+10.1f}%")
+    print("\n4-Bank Side-by-Side Summary (FY25 Actuals & FY24/FY25 Core BASE vs. Naive):")
+    print(f"  {'Entity':6s} {'FY25 Rev ($M)':>14s} {'Eff':>7s} {'Comp':>7s} {'PCL/Rev':>8s} {'FY24 BASE':>10s} {'FY24 Naive':>11s} {'FY25 BASE':>10s} {'FY25 Naive':>11s}")
+    for eid, rev, eff_p, comp_p, pcl_p, e24, ne24, e25, ne25 in rows:
+        print(f"  {eid:6s} {rev:14,.1f} {eff_p:6.1f}% {comp_p:6.1f}% {pcl_p:7.1f}% {e24:+9.1f}% {ne24:+10.1f}% {e25:+9.1f}% {ne25:+10.1f}%")

@@ -12,7 +12,8 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection, init_db
 
-ENTITIES = ("JPM", "GS")
+# Excluded: BAC (Q1'23 custom `bac:` PCL tag, $134M gap) and C (no 2026 companyfacts, composite PCL gap)
+ENTITIES = ("JPM", "GS", "MS")
 
 
 @dataclass(frozen=True)

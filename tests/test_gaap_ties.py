@@ -11,7 +11,7 @@ DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
 TOLERANCE_USD_M = 1.5
 REQUIRED_FRED_SERIES = ("DFF", "DGS10", "UNRATE", "CPIAUCSL")
 REQUIRED_METRICS = {"NII", "NIR", "NET_REV", "NIE", "PCL", "PTI", "TAX", "NET_INC"}
-ENTITIES = ("JPM", "GS")
+ENTITIES = ("JPM", "GS", "MS")
 
 
 def _pivot_quarters(rows: list[tuple[object, str, float]]) -> dict[str, dict[str, float]]:
