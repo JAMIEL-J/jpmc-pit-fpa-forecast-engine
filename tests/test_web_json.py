@@ -113,17 +113,34 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
 
 
 def test_readme_matches_duckdb_numbers() -> None:
-    """README.md summary figures must match DuckDB forecast_runs within $0.1M."""
+    """README.md summary figures must match all 12 FY25 BEAR/BASE/BULL/Naive cells."""
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
-        rows = con.execute(
+        scen_rows = con.execute(
             """
-            SELECT entity_id, SUM(forecast_usd_m)
+            SELECT entity_id, scenario, SUM(forecast_usd_m)
             FROM forecast_runs
-            WHERE run_id = 'FY25_PSEUDO_OOS' AND scenario = 'BASE' AND metric_id = 'NET_INC'
+            WHERE run_id = 'FY25_PSEUDO_OOS' AND metric_id = 'NET_INC'
+            GROUP BY entity_id, scenario;
+            """
+        ).fetchall()
+        naive_rows = con.execute(
+            """
+            SELECT entity_id, SUM(benchmark_usd_m)
+            FROM model_benchmarks
+            WHERE run_id = 'FY25_PSEUDO_OOS'
+              AND benchmark_name = 'TRAILING_4Q_NAIVE'
+              AND metric_id = 'NET_INC'
             GROUP BY entity_id;
             """
         ).fetchall()
-    for eid, val in rows:
+    for eid, scen, val in scen_rows:
         expected_str = f"{val:,.1f}"
-        assert expected_str in readme_text, f"README.md missing or stale {eid} FY25 BASE NI: {expected_str}"
+        assert expected_str in readme_text, (
+            f"README.md missing or stale {eid} FY25 {scen} NI: {expected_str}"
+        )
+    for eid, val in naive_rows:
+        expected_str = f"{val:,.1f}"
+        assert expected_str in readme_text, (
+            f"README.md missing or stale {eid} FY25 Naive NI: {expected_str}"
+        )

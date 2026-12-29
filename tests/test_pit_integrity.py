@@ -200,3 +200,19 @@ def test_variance_bridge_reconciles_to_net_income(entity_id: str) -> None:
         total_miss += ni_miss
 
     assert abs(total_bridge - total_miss) <= BRIDGE_TOLERANCE_M
+
+
+def test_no_gs_q4_2024_splice_row() -> None:
+    """C3 guard: GS 2024-12-31 NII must not contain the $1,583.0M pre-reclass splice row."""
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        bad_cnt = con.execute(
+            """
+            SELECT COUNT(*)
+            FROM raw_sec_line_items
+            WHERE entity_id = 'GS'
+              AND period_end = DATE '2024-12-31'
+              AND metric_id = 'NII'
+              AND ABS(value_usd_m - 1583.0) < 1.0;
+            """
+        ).fetchone()[0]
+    assert bad_cnt == 0

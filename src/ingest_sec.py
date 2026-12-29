@@ -375,6 +375,10 @@ def ingest_sec(
     for entity_id, cik in targets:
         df, resolved_tags = fetch_sec_company_facts(entity_id, cik)
         with get_connection(db_path) as con:
+            con.execute(
+                "DELETE FROM raw_sec_line_items WHERE entity_id = ?;",
+                [entity_id],
+            )
             con.register("sec_df", df)
             con.execute(
                 """

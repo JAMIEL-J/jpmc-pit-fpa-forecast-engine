@@ -26,9 +26,9 @@ All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Per
 
 | Entity | FY25 `BEAR` ($M) | FY25 `BASE` ($M) | FY25 `BULL` ($M) | Naive Persistence ($M) | FY25 Reported Actual ($M) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **JPM** | 32,349.5 | 50,946.6 | 54,348.5 | 51,185.8 | 57,048.0 |
-| **GS** | 6,619.6 | 12,926.1 | 14,640.4 | 12,647.0 | 17,176.0 |
-| **MS** | 6,553.9 | 12,077.6 | 13,738.0 | 11,801.8 | 17,025.0 |
+| **JPM** | 33,144.5 | 50,946.6 | 55,037.6 | 51,185.8 | 57,048.0 |
+| **GS** | 6,686.5 | 12,926.1 | 14,698.4 | 12,647.0 | 17,176.0 |
+| **MS** | 6,615.5 | 12,077.6 | 13,791.3 | 11,801.8 | 17,025.0 |
 
 *Core-vs-Core comparison for JPM FY25 (stripping Q4 '25 `$2,200M` Apple Card provision net of 21% tax, `Core Actual = $58,786.0M`):* `BASE` Forecast (`$50,946.6M`) error is **`-13.3%`** vs. Naive (`$51,185.8M`) **`-12.9%`**.
 
