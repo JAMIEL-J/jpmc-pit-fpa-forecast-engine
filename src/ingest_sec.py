@@ -27,11 +27,15 @@ ENTITY_CIKS: dict[str, str] = {
     "MS": "0000895421",
 }
 SEC_COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
-SEC_HEADERS = {
-    "User-Agent": os.environ.get(
-        "SEC_USER_AGENT", "PitFpaResearchEngine fpa-research@example.com"
-    )
-}
+def _get_sec_headers() -> dict[str, str]:
+    """Return SEC EDGAR Fair Access headers; raise if SEC_USER_AGENT is unset (no placeholder domain)."""
+    ua = os.environ.get("SEC_USER_AGENT", "").strip()
+    if not ua or "example.com" in ua.lower():
+        raise RuntimeError(
+            "SEC_USER_AGENT environment variable must be set to a real contact string "
+            "(e.g., 'YourName your-email@domain.com') per SEC EDGAR Fair Access policy."
+        )
+    return {"User-Agent": ua}
 MIN_PERIOD_END = "2022-01-01"
 VALID_FORMS = ("10-K", "10-Q", "10-K/A", "10-Q/A")
 
@@ -295,7 +299,7 @@ def fetch_sec_company_facts(
 ) -> tuple[pd.DataFrame, dict[str, str]]:
     """Download Company Facts JSON for an entity and extract all P&L metrics."""
     url = SEC_COMPANYFACTS_URL.format(cik=cik)
-    resp = requests.get(url, headers=SEC_HEADERS, timeout=timeout)
+    resp = requests.get(url, headers=_get_sec_headers(), timeout=timeout)
     resp.raise_for_status()
     us_gaap = resp.json()["facts"]["us-gaap"]
 

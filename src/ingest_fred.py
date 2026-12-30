@@ -15,7 +15,12 @@ from src.db import DB_PATH, get_connection, init_db
 
 # Only ingest series actively consumed by the driver engine (zero dead macro data)
 FRED_SERIES = ("DFF", "UNRATE")
-ALFRED_VINTAGES = ("2023-12-31", "2024-12-31", "2025-12-31", "2026-11-06")
+ALFRED_VINTAGES = (
+    "2023-03-31", "2023-06-30", "2023-09-30", "2023-12-31",
+    "2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31",
+    "2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31",
+    "2026-03-31", "2026-06-30", "2026-09-30", "2026-11-06",
+)
 ALFRED_CSV_URL = (
     "https://alfred.stlouisfed.org/graph/alfredgraph.csv"
     "?id={series_id}&cosd=2022-01-01&coed={vintage_date}&vintage_date={vintage_date}"

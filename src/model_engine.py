@@ -32,8 +32,9 @@ class ScenarioConfig:
     unrate_shift_pp: float
 
 
-# In rate cuts (BEAR), a lower deposit_beta (sticky deposit floor) amplifies NII drag
-# via (1 - deposit_beta). In hikes (BULL), lower beta captures more asset-yield upside.
+# Model framing (H2): BASE sets nii_rate_sens_per_pp = 0.0, functioning as a seasonal /
+# expense run-rate baseline rather than a rate-calibrated NII model. BULL/BEAR apply
+# illustrative scenario overlays where lower deposit_beta in rate cuts amplifies NII drag.
 SCENARIOS: dict[str, ScenarioConfig] = {
     "BASE": ScenarioConfig(
         name="BASE",
@@ -183,6 +184,11 @@ def _load_macro_anchor(cutoff_date: str, db_path: Path | str = DB_PATH) -> dict[
 
     dff_s = q_macro["dff"].dropna()
     unrate_s = q_macro["unrate"].dropna()
+    if dff_s.empty or unrate_s.empty:
+        raise ValueError(
+            f"No ALFRED macro observations available for DFF/UNRATE <= {cutoff_date} "
+            f"(last complete quarter {last_q_end})."
+        )
 
     latest_dff = float(dff_s.iloc[-1])
     trailing_4q_dff = float(dff_s.iloc[-4:].mean())
@@ -267,11 +273,17 @@ def _forecast_quarters(
             nie = nie_comp + nie_other
 
             ppnr = net_rev - nie
-            # Never project a negative PCL (reserve release) as recurring or recessionary gain
+            # Never project a negative PCL (reserve release) as recurring or recessionary gain (H3).
+            # If trailing 4Q mean is <= 0, fall back to positive historical median PCL before 0.0.
             if base_pcl > 0:
                 pcl = base_pcl * pcl_mult
             else:
-                pcl = NEG_PCL_BEAR_RATE * base_net_rev if scenario.name == "BEAR" else 0.0
+                pos_hist_pcl = actuals.loc[actuals["PCL"] > 0, "PCL"]
+                norm_pcl = float(pos_hist_pcl.median()) if not pos_hist_pcl.empty else 0.0
+                if norm_pcl > 0:
+                    pcl = norm_pcl * pcl_mult
+                else:
+                    pcl = NEG_PCL_BEAR_RATE * base_net_rev if scenario.name == "BEAR" else 0.0
             pti = ppnr - pcl
             tax = pti * eff_tax_rate
             net_inc = pti - tax

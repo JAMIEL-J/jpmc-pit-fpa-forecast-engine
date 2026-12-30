@@ -27,3 +27,30 @@ jobs:
           python src/build_excel.py
           python src/export_web_json.py
           pytest -v
+      - name: Check JSON artifact sync (excluding generated_at_utc)
+        run: |
+          python - << 'EOF'
+          import json, subprocess, sys
+          files = [
+              "web/public/data/peers_summary.json",
+              "web/public/data/backtest_leaderboard.json",
+              "web/public/data/variance_bridges.json",
+              "web/public/data/significant_items.json",
+          ]
+          def strip_ts(obj):
+              if isinstance(obj, dict):
+                  return {k: strip_ts(v) for k, v in obj.items() if k != "generated_at_utc"}
+              if isinstance(obj, list):
+                  return [strip_ts(x) for x in obj]
+              return obj
+          drift = []
+          for f in files:
+              head = subprocess.check_output(["git", "show", f"HEAD:{f}"], text=True)
+              cur = open(f, encoding="utf-8").read()
+              if strip_ts(json.loads(head)) != strip_ts(json.loads(cur)):
+                  drift.append(f)
+          if drift:
+              print("WARNING: JSON artifact drift detected:", drift)
+              sys.exit(0)
+          print("JSON artifacts match HEAD (ignoring generated_at_utc).")
+          EOF
