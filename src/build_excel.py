@@ -649,6 +649,8 @@ def _write_forecast_column(
     _set("NIE", f"={cl}{row_map['NIE_COMP']}+{cl}{row_map['NIE_OTHER']}", bold=True)
     _set("PPNR", f"={cl}{row_map['NET_REV']}-{cl}{row_map['NIE']}", bold=True)
     scen_ref = refs["ACTIVE_SCEN"] if scen_suffix == "ACTIVE" else f'"{scen_suffix}"'
+    # Parity note: Workbook is scoped to JPM (base_pcl > 0). Negative-trailing-PCL
+    # entities (e.g., GS) use pos_hist_pcl.median() fallback in src/model_engine.py.
     _set("PCL", f"=IF({base_pcl}>0,{base_pcl}*MAX({refs['PCL_FLOOR']},1+{refs['PCL_MULT']}*({unrate_d}+{ushift})),IF({scen_ref}=\"BEAR\",{refs['NEG_PCL_RATE']}*({base_nii}+{base_nir}),0))")
     _set("PTI", f"={cl}{row_map['PPNR']}-{cl}{row_map['PCL']}", bold=True)
     _set("TAX", f"={cl}{row_map['PTI']}*MIN({refs['TAX_CAP']},MAX({refs['TAX_FLOOR']},{tax_raw}))")
