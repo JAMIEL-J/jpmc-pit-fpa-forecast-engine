@@ -28,7 +28,7 @@ ALFRED_CSV_URL = (
 
 
 def fetch_alfred_vintage(
-    series_id: str, vintage_date: str, timeout: int = 30
+    series_id: str, vintage_date: str, timeout: int = 60
 ) -> pd.DataFrame:
     """Fetch a point-in-time ALFRED vintage CSV snapshot as of vintage_date."""
     url = ALFRED_CSV_URL.format(series_id=series_id, vintage_date=vintage_date)
