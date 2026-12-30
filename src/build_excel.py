@@ -1076,6 +1076,19 @@ def _build_exec_summary_tab(
     chart.height = 11
     ws.add_chart(chart, "G4")
 
+    ws["A39"] = "Notes & Basis of Presentation"
+    ws["A39"].font = FONT_SECTION
+    ws["A40"] = (
+        "• FY26 9+3 Mix: Combines Reported 9M FY26 actuals (including Q2 '26 Visa/equity gains) "
+        "with a Core Q4 FY26 forecast."
+    )
+    ws["A40"].font = FONT_SUBTITLE
+    ws["A41"] = (
+        "• MS NCI Basis (Peer Comparison): MS uses ProfitLoss for NET_INC (includes ~$38M–$56M/qtr "
+        "noncontrolling interest), whereas JPM and GS use NetIncomeLoss."
+    )
+    ws["A41"].font = FONT_SUBTITLE
+
     _auto_fit_columns(ws)
 
 
@@ -1165,30 +1178,6 @@ def recalculate_with_libreoffice(xlsx_path: Path) -> bool:
     return True
 
 
-def _suppress_benign_excel_warnings(xlsx_path: Path) -> None:
-    """Suppress Excel green-triangle layout warnings while keeping evalError active."""
-    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    ET.register_namespace("", ns)
-    insert_before = {f"{{{ns}}}drawing", f"{{{ns}}}legacyDrawing", f"{{{ns}}}extLst"}
-
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_zip = Path(tmp_dir) / xlsx_path.name
-        with zipfile.ZipFile(xlsx_path, "r") as zin, zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-            for item in zin.infolist():
-                raw = zin.read(item.filename)
-                if item.filename.startswith("xl/worksheets/sheet") and item.filename.endswith(".xml"):
-                    root = ET.fromstring(raw)
-                    for old in list(root.findall(f"{{{ns}}}ignoredErrors")):
-                        root.remove(old)
-                    ig_errors = ET.Element(f"{{{ns}}}ignoredErrors")
-                    ET.SubElement(ig_errors, f"{{{ns}}}ignoredError", {"sqref": "A1:Z200", "formula": "1", "formulaRange": "1", "numberStoredAsText": "1"})
-                    insert_idx = next((i for i, c in enumerate(root) if c.tag in insert_before), len(root))
-                    root.insert(insert_idx, ig_errors)
-                    raw = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-                zout.writestr(item, raw)
-        shutil.copy2(tmp_zip, xlsx_path)
-
-
 def build_workbook(db_path: Path | str = DB_PATH, out_path: Path | str = OUTPUT_XLSX) -> tuple[Path, bool]:
     """Build and recalculate the 6-tab institutional FP&A Excel workbook."""
     data = _load_workbook_inputs(db_path)
@@ -1208,8 +1197,6 @@ def build_workbook(db_path: Path | str = DB_PATH, out_path: Path | str = OUTPUT_
     wb.save(out_file)
 
     recalc_ok = recalculate_with_libreoffice(out_file)
-    if recalc_ok:
-        _suppress_benign_excel_warnings(out_file)
     return out_file, recalc_ok
 
 

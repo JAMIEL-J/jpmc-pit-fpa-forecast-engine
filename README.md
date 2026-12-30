@@ -74,7 +74,7 @@ Two major US banks were probed against SEC EDGAR `companyfacts` and **excluded**
    - **`MS` `UNSCREENED` periods:** `2022`, `2023 Q1–Q3`, `2024 Q2–Q4`, `2025`, `2026`.
    - **`GS` `UNSCREENED` periods:** `2022`, `2024 Q2–Q4`, `2025`, `2026` (including Q4 '25 `PCL = -$2,123.0M`).
    - **`JPM`:** Manually reviewed for major items (`2023–2026`); not guaranteed exhaustive.
-2. **US GAAP Consolidated Only (`JPM`, `GS`, `MS`):** `MS` uses `ProfitLoss` for `NET_INC` to tie `PTI - TAX` (`NetIncomeLoss` excludes ~$38M–$56M/qtr NCI). IFRS 9 (`HSBC`, `STAN`) templates in `data/ifrs/` currently hold 0 data rows.
+2. **US GAAP Consolidated Only (`JPM`, `GS`, `MS`):** `MS` uses `ProfitLoss` for `NET_INC` to tie `PTI - TAX` (`NetIncomeLoss` excludes ~$38M–$56M/qtr NCI). IFRS 9 (`HSBC`, `STAN`) files `data/ifrs/hsbc_quarterly.csv` and `data/ifrs/stan_quarterly.csv` are **v2 placeholder templates (0 populated rows)** — not active datasets.
 3. **Un-calibrated Driver Coefficients:** `nii_rate_sens_per_pp` (`0.035` in `BULL`/`BEAR`, `0.0` in `BASE`) and `pcl_unrate_mult` (`0.35`) are heuristic parameters rather than balance-sheet repricing or ASC 326 vintage loss models.
 
 ---

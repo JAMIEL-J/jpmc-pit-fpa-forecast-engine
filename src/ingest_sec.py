@@ -39,23 +39,30 @@ def _get_sec_headers() -> dict[str, str]:
 MIN_PERIOD_END = "2022-01-01"
 VALID_FORMS = ("10-K", "10-Q", "10-K/A", "10-Q/A")
 
+def _filing_index_url(cik: str, accn: str) -> str:
+    """Build the public SEC EDGAR filing index URL for an accession number."""
+    cik_int = str(int(cik))
+    accn_no_dashes = accn.replace("-", "")
+    return f"https://www.sec.gov/Archives/edgar/data/{cik_int}/{accn_no_dashes}/{accn}-index.htm"
+
+
 # Disclosed pre-tax significant / one-off items (signed impact on Reported metric).
-# Manually curated from SEC 10-K/10-Q & earnings releases.
+# Manually curated from SEC 10-K/10-Q filings; URLs point to exact EDGAR accession index pages.
 SIGNIFICANT_ITEMS: list[tuple[str, str, str, str, float, str, str]] = [
-    ("JPM", "2023-06-30", "NIR", "First Republic bargain purchase gain", 2700.0, "2023-08-03", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
-    ("JPM", "2023-12-31", "NIE", "FDIC special assessment", 2900.0, "2024-02-16", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
-    ("JPM", "2024-03-31", "NIE", "FDIC special assessment adjustment", 725.0, "2024-05-01", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
-    ("JPM", "2024-06-30", "NIR", "Visa share conversion net gain", 7900.0, "2024-08-02", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
-    ("JPM", "2024-06-30", "NIE", "JPMorgan Chase Foundation contribution", 1000.0, "2024-08-02", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
-    ("JPM", "2025-12-31", "PCL", "Apple Card forward-purchase provision", 2200.0, "2026-02-13", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
-    ("JPM", "2026-06-30", "NIR", "Visa ($4.6B) and equity ($1.0B) gains", 5600.0, "2026-08-06", "https://www.sec.gov/edgar/browse/?CIK=0000019617"),
-    ("GS", "2023-06-30", "NIE", "GreenSky consumer goodwill impairment (10-K/10-Q)", 504.0, "2023-08-03", "https://www.sec.gov/edgar/browse/?CIK=0000886982"),
-    ("GS", "2023-09-30", "NIE", "GreenSky intangible assets write-down (10-K/10-Q)", 506.0, "2023-11-03", "https://www.sec.gov/edgar/browse/?CIK=0000886982"),
-    ("GS", "2023-12-31", "NIE", "FDIC special assessment", 529.0, "2024-02-23", "https://www.sec.gov/edgar/browse/?CIK=0000886982"),
-    ("GS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 71.0, "2024-05-03", "https://www.sec.gov/edgar/browse/?CIK=0000886982"),
-    ("MS", "2023-12-31", "NIE", "FDIC special assessment", 286.0, "2024-02-22", "https://www.sec.gov/edgar/browse/?CIK=0000895421"),
-    ("MS", "2023-12-31", "NIE", "Legal charge (Q4 2023)", 249.0, "2024-02-22", "https://www.sec.gov/edgar/browse/?CIK=0000895421"),
-    ("MS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 42.0, "2024-05-03", "https://www.sec.gov/edgar/browse/?CIK=0000895421"),
+    ("JPM", "2023-06-30", "NIR", "First Republic bargain purchase gain", 2700.0, "2023-08-03", _filing_index_url(ENTITY_CIKS["JPM"], "0000019617-23-000432")),
+    ("JPM", "2023-12-31", "NIE", "FDIC special assessment", 2900.0, "2024-02-16", _filing_index_url(ENTITY_CIKS["JPM"], "0000019617-24-000225")),
+    ("JPM", "2024-03-31", "NIE", "FDIC special assessment adjustment", 725.0, "2024-05-01", _filing_index_url(ENTITY_CIKS["JPM"], "0000019617-24-000326")),
+    ("JPM", "2024-06-30", "NIR", "Visa share conversion net gain", 7900.0, "2024-08-02", _filing_index_url(ENTITY_CIKS["JPM"], "0000019617-24-000453")),
+    ("JPM", "2024-06-30", "NIE", "JPMorgan Chase Foundation contribution", 1000.0, "2024-08-02", _filing_index_url(ENTITY_CIKS["JPM"], "0000019617-24-000453")),
+    ("JPM", "2025-12-31", "PCL", "Apple Card forward-purchase provision", 2200.0, "2026-02-13", _filing_index_url(ENTITY_CIKS["JPM"], "0001628280-26-008131")),
+    ("JPM", "2026-06-30", "NIR", "Visa ($4.6B) and equity ($1.0B) gains", 5600.0, "2026-08-06", _filing_index_url(ENTITY_CIKS["JPM"], "0001628280-26-054343")),
+    ("GS", "2023-06-30", "NIE", "GreenSky consumer goodwill impairment (10-K/10-Q)", 504.0, "2023-08-03", _filing_index_url(ENTITY_CIKS["GS"], "0000886982-23-000008")),
+    ("GS", "2023-09-30", "NIE", "GreenSky intangible assets write-down (10-K/10-Q)", 506.0, "2023-11-03", _filing_index_url(ENTITY_CIKS["GS"], "0000886982-23-000011")),
+    ("GS", "2023-12-31", "NIE", "FDIC special assessment", 529.0, "2024-02-23", _filing_index_url(ENTITY_CIKS["GS"], "0000886982-24-000006")),
+    ("GS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 71.0, "2024-05-03", _filing_index_url(ENTITY_CIKS["GS"], "0000886982-24-000016")),
+    ("MS", "2023-12-31", "NIE", "FDIC special assessment", 286.0, "2024-02-22", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000300")),
+    ("MS", "2023-12-31", "NIE", "Legal charge (Q4 2023)", 249.0, "2024-02-22", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000300")),
+    ("MS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 42.0, "2024-05-03", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000322")),
 ]
 
 BASE_METRIC_SPECS: dict[str, tuple[tuple[str, ...], str]] = {
@@ -88,12 +95,6 @@ ENTITY_OVERRIDES: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-
-def _filing_index_url(cik: str, accn: str) -> str:
-    """Build the public SEC EDGAR filing index URL for an accession number."""
-    cik_int = str(int(cik))
-    accn_no_dashes = accn.replace("-", "")
-    return f"https://www.sec.gov/Archives/edgar/data/{cik_int}/{accn_no_dashes}/{accn}-index.htm"
 
 
 def _extract_single_tag_rows(
