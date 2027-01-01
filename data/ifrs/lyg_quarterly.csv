@@ -250,10 +250,10 @@ LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-10-29,PCL,295.0,https://www.sec.gov/Archiv
 LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-10-29,PTI,2025.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426009203/0001654954-26-009203-index.htm,6-K IMS: Statutory profit before tax (GBP £m)
 LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-10-29,TAX,470.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426009203/0001654954-26-009203-index.htm,6-K IMS: Tax expense; sign flipped positive (GBP £m)
 LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-07-30,TOTAL_ASSETS,968125.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426006988/0001654954-26-006988-index.htm,6-K Summary BS: Total assets (GBP £m)
-LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-07-30,TOTAL_DEPOSITS,322100.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426006988/0001654954-26-006988-index.htm,6-K: Customer deposits (GBP £m)
+LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-07-30,TOTAL_DEPOSITS,495900.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426006988/0001654954-26-006988-index.htm,6-K: Customer deposits (GBP £m)
 LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-07-30,TOTAL_EQUITY,48231.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426006988/0001654954-26-006988-index.htm,6-K Summary BS: Total equity (GBP £m)
 LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-07-30,TOTAL_LIABILITIES,919894.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426006988/0001654954-26-006988-index.htm,6-K Summary BS: Total liabilities (GBP £m)
-LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-07-30,TOTAL_LOANS,393800.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426006988/0001654954-26-006988-index.htm,6-K: Loans and advances to customers (GBP £m)
+LYG,IFRS_9,GBP,2026-03-31,2026,1,2026-07-30,TOTAL_LOANS,486200.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426006988/0001654954-26-006988-index.htm,6-K: Loans and advances to customers (GBP £m)
 LYG,IFRS_9,GBP,2026-06-30,2026,2,2026-10-29,ASSOCIATES_JV,58.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426009203/0001654954-26-009203-index.htm,6-K IMS: Restructuring + Volatility & other items pre-PTI bridge (GBP £m)
 LYG,IFRS_9,GBP,2026-06-30,2026,2,2026-10-29,CET1_RATIO,0.136,https://www.sec.gov/Archives/edgar/data/1160106/000165495426009203/0001654954-26-009203-index.htm,6-K: CET1 ratio
 LYG,IFRS_9,GBP,2026-06-30,2026,2,2026-10-29,NET_INC,1568.0,https://www.sec.gov/Archives/edgar/data/1160106/000165495426009203/0001654954-26-009203-index.htm,6-K IMS: Statutory profit after tax (GBP £m)

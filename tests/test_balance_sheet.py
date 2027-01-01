@@ -55,6 +55,28 @@ def test_balance_sheet_identity_and_assets_positive(entity_id: str) -> None:
             )
 
 
+def test_balance_sheet_qoq_jumps_within_25pct() -> None:
+    """Guard against divisional/segment tables overwriting Group BS totals (e.g., LYG C12)."""
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        bad = con.execute(
+            """
+            WITH bs AS (
+                SELECT entity_id, metric_id, period_end, value,
+                       LAG(value) OVER (PARTITION BY entity_id, metric_id ORDER BY period_end) AS prev_v
+                FROM v_bs_pit_2026_11_06
+                WHERE metric_id IN ('TOTAL_ASSETS', 'TOTAL_LIABILITIES', 'TOTAL_EQUITY', 'TOTAL_LOANS', 'TOTAL_DEPOSITS')
+            )
+            SELECT entity_id, metric_id, period_end, prev_v, value,
+                   (value - prev_v) / prev_v AS pct_chg
+            FROM bs
+            WHERE prev_v IS NOT NULL AND prev_v > 0
+              AND ABS((value - prev_v) / prev_v) > 0.25
+            ORDER BY entity_id, metric_id, period_end;
+            """
+        ).fetchall()
+    assert not bad, f"Unexpected >25% QoQ balance-sheet jump (possible segment table collision): {bad}"
+
+
 def test_r_htm_rows_not_comparative_lookahead() -> None:
     """Every R_HTM:% balance-sheet row must come from that quarter's own filing (lag <= 90 days)."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:

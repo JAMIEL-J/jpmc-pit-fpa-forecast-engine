@@ -237,8 +237,13 @@ def _parse_6k_html(
                         "value_m": round(float(val), 2), "source_url": source_url, "ecl_stage_note": note,
                     }
 
-        # 2) Key Balance Sheet & Capital highlights table (Loans, Deposits, CET1)
-        elif ("cet1 ratio" in t_text or "underlying loans and advances to customers" in t_text) and "customer deposits" in t_text and "at " in t_text:
+        # 2) Group Key Balance Sheet & Capital highlights table (Loans, Deposits, CET1; exclude Retail/segment tables)
+        elif (
+            ("cet1 ratio" in t_text or ("underlying loans and advances to customers" in t_text and "total assets" in t_text))
+            and "customer deposits" in t_text
+            and "at " in t_text
+            and "retail mortgages" not in t_text
+        ):
             hdr_cells = [c.get_text(" ", strip=True) for c in trs[0].find_all(["th", "td"])]
             hdr_raw = _expand_tr_cells(trs[0])[1:]
             for tr in trs[1:]:
@@ -351,48 +356,6 @@ def _parse_6k_html(
                         "value_m": round(a_val - bs_e[p_end], 2), "source_url": source_url,
                         "ecl_stage_note": "6-K Summary BS: Total equity & liabilities - Total equity (exact £m)",
                     }
-
-        # 4) Highlights Loans / Deposits / CET1 table inside H1 / FY 6-K (£bn x 1000)
-        elif "underlying loans and advances to customers" in t_text and "customer deposits" in t_text and "at " in t_text:
-            hdr_cells = [c.get_text(" ", strip=True) for c in trs[0].find_all(["th", "td"])]
-            for tr in trs[1:]:
-                lbl, rest = _extract_row_numbers(tr)
-                if not lbl:
-                    continue
-                nums = [c for c in rest if c.strip() not in ("", "£m", "£bn")]
-                mapped = _map_numeric_cols(hdr_cells[1:], nums)
-                for p_end, val in mapped.items():
-                    if p_end < MIN_PERIOD or p_end > MAX_PERIOD:
-                        continue
-                    yr = int(p_end[:4])
-                    q = {"03-31": 1, "06-30": 2, "09-30": 3, "12-31": 4}[p_end[5:]]
-                    mult = 1000.0 if val < 2000.0 else 1.0
-                    if lbl.startswith("underlying loans and advances to customers"):
-                        out[(p_end, "TOTAL_LOANS")] = {
-                            "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
-                            "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
-                            "filing_date": fdate, "metric_id": "TOTAL_LOANS",
-                            "value_m": round(val * mult, 2), "source_url": source_url,
-                            "ecl_stage_note": "6-K H1/FY: Underlying loans and advances to customers (GBP £m)",
-                        }
-                    elif lbl.startswith("customer deposits"):
-                        out[(p_end, "TOTAL_DEPOSITS")] = {
-                            "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
-                            "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
-                            "filing_date": fdate, "metric_id": "TOTAL_DEPOSITS",
-                            "value_m": round(val * mult, 2), "source_url": source_url,
-                            "ecl_stage_note": "6-K H1/FY: Customer deposits (GBP £m)",
-                        }
-                    elif lbl == "cet1 ratio":
-                        ratio = val / 100.0 if val > 1.0 else val
-                        if 0.05 <= ratio <= 0.30:
-                            out[(p_end, "CET1_RATIO")] = {
-                                "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
-                                "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
-                                "filing_date": fdate, "metric_id": "CET1_RATIO",
-                                "value_m": round(ratio, 4), "source_url": source_url,
-                                "ecl_stage_note": "6-K H1/FY: CET1 ratio",
-                            }
 
     return out
 
