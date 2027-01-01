@@ -17,6 +17,7 @@ from pathlib import Path
 import openpyxl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import INGEST_MAX_PERIOD
 from src.parse_ifrs_datapack import (
     CSV_COLUMNS,
     HSBC_PACKS,
@@ -100,7 +101,6 @@ def _parse_hsbc_bs_pack(xlsx_path: Path, filing_date: str, source_url: str) -> d
     out: dict[tuple[str, str], dict[str, object]] = {}
     for c_idx, val in enumerate(header_row):
         p_end = _parse_any_date(val)
-        from src.config import INGEST_MAX_PERIOD
         if not p_end or p_end < MIN_PERIOD or p_end > INGEST_MAX_PERIOD:
             continue
         dt = datetime.strptime(p_end, "%Y-%m-%d")

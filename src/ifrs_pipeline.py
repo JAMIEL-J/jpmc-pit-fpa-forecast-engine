@@ -373,7 +373,7 @@ def _load_ifrs_macro(cutoff_date: str, max_obs: str, db_path: Path | str = DB_PA
 
 def build_ifrs_workbook(entity_id: str, db_path: Path | str = DB_PATH) -> tuple[Path, bool]:
     """Build 6-tab live-formula LibreOffice-recalculated Excel workbook for HSBC or STAN."""
-    hist = _load_ifrs_actuals(entity_id, "2026-09-30", db_path)
+    hist = _load_ifrs_actuals(entity_id, CURRENT_MAX_PERIOD, db_path)
     macro_q24 = _load_ifrs_macro("2024-12-31", "2024-12-31", db_path)
     macro_q26 = _load_ifrs_macro(CURRENT_CUTOFF_DATE, CURRENT_MAX_PERIOD, db_path)
 

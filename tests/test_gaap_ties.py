@@ -9,7 +9,7 @@ import duckdb
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src.config import CURRENT_CUTOFF_DATE, EXPECTED_QUARTERS
+from src.config import CURRENT_CUTOFF_DATE, CURRENT_MAX_PERIOD, EXPECTED_QUARTERS
 
 DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
 TOLERANCE_USD_M = 1.5
@@ -129,7 +129,7 @@ def test_fred_macro_series_active_and_populated() -> None:
             FROM raw_fred_macro
             WHERE series_id = 'UNRATE'
               AND release_date = DATE '{CURRENT_CUTOFF_DATE}'
-              AND obs_date <= DATE '2026-09-30'
+              AND obs_date <= DATE '{CURRENT_MAX_PERIOD}'
             GROUP BY 1
             ORDER BY 1;
             """

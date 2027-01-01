@@ -87,6 +87,9 @@ jobs:
                   print("No semantic data changes detected (timestamps/binary churn only).")
                   gh_out.write("DATA_CHANGED=false\n")
           EOF
+      - name: Check next-quarter release readiness (read-only)
+        id: check_ready
+        run: python src/check_cutoff_ready.py
       - name: Commit updated data only when semantic values changed
         if: steps.check_diff.outputs.DATA_CHANGED == 'true'
         run: |
@@ -100,9 +103,6 @@ jobs:
         run: |
           git checkout -- data/ output/ web/public/data/
           echo "Working tree restored; skipping commit and webhook."
-      - name: Check next-quarter release readiness (read-only)
-        id: check_ready
-        run: python src/check_cutoff_ready.py
       - name: Send webhook alert when new data was committed or next quarter ready
         if: (steps.check_diff.outputs.DATA_CHANGED == 'true' || steps.check_ready.outputs.NEXT_Q_READY == 'true') && env.DISCORD_WEBHOOK_URL != ''
         env:
