@@ -80,7 +80,14 @@ export function PeerComparison({
               <th className="px-3 py-2.5 whitespace-nowrap">
                 {isUk ? 'Data Pack Date' : 'Latest Filing'}
               </th>
-              <th className="px-4 py-2.5 whitespace-nowrap">
+              <th
+                className="px-4 py-2.5 whitespace-nowrap"
+                title={
+                  isUk
+                    ? 'Statutory IR Data Pack coverage (no automated footnote one-off screening yet)'
+                    : 'Quarters not yet manually reviewed in 10-K/10-Q footnotes for one-off items (SEC XBRL has no standard non-recurring tag)'
+                }
+              >
                 {isUk ? 'Source' : 'Unscreened Periods'}
               </th>
             </tr>
@@ -153,7 +160,12 @@ export function PeerComparison({
                         {peer.unscreened_periods.map((tag) => (
                           <span
                             key={tag}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#FBF3DB] px-2 py-0.5 text-[10px] font-medium text-[#956400] whitespace-nowrap"
+                            title={
+                              tag === 'manual_review_completed_not_exhaustive'
+                                ? 'Major 2023-2026 footnotes were manually reviewed, though not guaranteed exhaustive.'
+                                : `Not yet manually reviewed in ${peer.entity_id} 10-K/10-Q footnotes for one-off charges (SEC XBRL has no standard one-off tag), so Core vs. Reported may still include non-recurring items.`
+                            }
+                            className="inline-flex items-center gap-1 rounded-full bg-[#FBF3DB] px-2 py-0.5 text-[10px] font-medium text-[#956400] whitespace-nowrap cursor-help"
                           >
                             <AlertTriangle
                               className="h-2.5 w-2.5 shrink-0"
@@ -171,6 +183,18 @@ export function PeerComparison({
           </tbody>
         </table>
       </div>
+
+      {!isUk && (
+        <div className="border-t border-[#F0EFEA] bg-[#FBFBFA] px-5 py-2.5 text-[11px] leading-relaxed text-[#787774] sm:px-6">
+          <span className="font-medium text-[#2F3437]">
+            Why unscreened periods?
+          </span>{' '}
+          SEC XBRL has no standard machine-readable tag for one-off items (e.g.,
+          restructuring, FDIC assessments, reserve releases). Badges mark
+          quarters not yet manually checked in 10-K/10-Q footnotes — treat Core
+          vs. Reported comparisons for those periods as unverified.
+        </div>
+      )}
     </section>
   );
 }

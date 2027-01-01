@@ -544,6 +544,7 @@ export default function App() {
             leaderboard={leaderboard}
             bridges={bridges}
             sigItems={sigItems}
+            region={region}
             selectedEntity={activeAnyEntity}
           />
         </div>

@@ -17,8 +17,11 @@ interface BacktestSectionProps {
   leaderboard: BacktestLeaderboard | null;
   bridges: VarianceBridges | null;
   sigItems: SignificantItemsData | null;
+  region: 'US' | 'UK';
   selectedEntity: EntityId;
 }
+
+const UK_ENTITY_SET = new Set(['HSBC', 'STAN']);
 
 type CutoffFilter = 'ALL' | 'FY24_ROLLING_ORIGIN' | 'FY25_PSEUDO_OOS';
 
@@ -48,15 +51,20 @@ export function BacktestSection({
   leaderboard,
   bridges,
   sigItems,
+  region,
   selectedEntity,
 }: BacktestSectionProps) {
+  const isUk = region === 'UK';
   const [cutoff, setCutoff] = useState<CutoffFilter>('FY25_PSEUDO_OOS');
 
   const filteredRecords = useMemo(() => {
     if (!leaderboard) return [];
-    if (cutoff === 'ALL') return leaderboard.records;
-    return leaderboard.records.filter((r) => r.run_id === cutoff);
-  }, [leaderboard, cutoff]);
+    const regionScoped = leaderboard.records.filter((r) =>
+      isUk ? UK_ENTITY_SET.has(r.entity_id) : !UK_ENTITY_SET.has(r.entity_id)
+    );
+    if (cutoff === 'ALL') return regionScoped;
+    return regionScoped.filter((r) => r.run_id === cutoff);
+  }, [leaderboard, cutoff, isUk]);
 
   const entityBridge = useMemo(() => {
     if (!bridges) return null;
@@ -78,8 +86,10 @@ export function BacktestSection({
 
   const filteredSigItems = useMemo(() => {
     if (!sigItems) return [];
-    return sigItems.items;
-  }, [sigItems]);
+    return sigItems.items.filter((i) =>
+      isUk ? UK_ENTITY_SET.has(i.entity_id) : !UK_ENTITY_SET.has(i.entity_id)
+    );
+  }, [sigItems, isUk]);
 
   return (
     <section className="space-y-6">
@@ -319,6 +329,18 @@ export function BacktestSection({
           </div>
 
           <div className="max-h-[320px] overflow-auto">
+            {filteredSigItems.length === 0 ? (
+              <div className="px-6 py-8 text-center text-[12px] text-[#787774]">
+                <p className="font-medium text-[#2F3437]">
+                  0 screened one-off items for {isUk ? 'UK banks (HSBC / STAN)' : 'selected region'}
+                </p>
+                <p className="mx-auto mt-1 max-w-md leading-relaxed">
+                  {isUk
+                    ? 'IR Data Packs do not tag non-recurring footnote items automatically. All HSBC and STAN periods remain unscreened until manually reviewed from statutory reports.'
+                    : 'No manually verified one-off disclosures logged for this selection.'}
+                </p>
+              </div>
+            ) : (
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="sticky top-0 border-b border-[#EAEAEA] bg-[#FBFBFA] text-[11px] font-medium uppercase tracking-[0.04em] text-[#787774]">
@@ -371,6 +393,7 @@ export function BacktestSection({
                 ))}
               </tbody>
             </table>
+            )}
           </div>
         </div>
       </div>
