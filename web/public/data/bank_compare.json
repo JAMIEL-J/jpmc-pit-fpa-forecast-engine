@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T13:08:14Z",
+  "generated_at_utc": "2027-01-01T15:27:08Z",
   "excluded_peers": [],
   "methodology_notes": {
     "formulas": {
@@ -9,12 +9,13 @@
       "efficiency_ratio": "NIE / NET_REV",
       "credit_cost_pct": "PCL / NET_REV",
       "effective_tax_rate": "TAX / PTI (null when PTI <= 0)",
-      "comp_ratio": "NIE_COMP / NET_REV (null for HSBC/STAN; not disclosed quarterly)",
+      "comp_ratio": "NIE_COMP / NET_REV (null for IFRS 9 banks; not disclosed quarterly)",
       "bear_downside_pct": "(BEAR - BASE) / BASE (FY25 NET_INC)",
       "bull_upside_pct": "(BULL - BASE) / BASE (FY25 NET_INC)",
       "indexed_trend": "Series indexed to 2022-03-31 = 100.0 (null if base <= 0)"
     },
-    "regime_caveat": "US GAAP banks apply CECL (ASC 326), recognizing lifetime expected credit losses upfront at origination. IFRS 9 banks (HSBC, STAN) recognize 12-month ECL in Stage 1 and lifetime ECL only in Stages 2/3, and include ASSOCIATES_JV / OTHER_IMPAIRMENT before PTI. Compare PPNR for pre-provision operating parity.",
+    "regime_caveat": "US GAAP banks apply CECL (ASC 326), recognizing lifetime expected credit losses upfront at origination. IFRS 9 banks (HSBC, STAN, BCS, NWG, LYG) recognize 12-month ECL in Stage 1 and lifetime ECL only in Stages 2/3, and include ASSOCIATES_JV / OTHER_IMPAIRMENT before PTI. For LYG (6-K IMS), ASSOCIATES_JV stores Restructuring + Volatility & other items. Compare PPNR for pre-provision operating parity.",
+    "balance_sheet_coverage_note": "All 11 banks (JPM, BAC, C, WFC, GS, MS, HSBC, STAN, BCS, NWG, LYG): 19/19 quarters (2022-03-31..2026-09-30) for A, L, E, Loans, Deposits ($0.00M/\u00a30.00M A=L+E) and CET1_RATIO (Standardized for US GAAP; zero QoQ jumps > 1.5pp).",
     "business_model_caveat": "IB & Wealth peers (GS, MS) carry smaller traditional loan books than Universal banks (JPM, BAC, C, WFC, HSBC, STAN, BCS, NWG, LYG), so lower PCL / NET_REV reflects business mix rather than superior underwriting. BCS (Barclays) is classified Universal but carries a material Corporate & Investment Bank mix. GBP-reporting peers (BCS, NWG, LYG) are translated to USD via FRED DEXUSUK (quarterly avg for flows, EOP for stocks).",
     "not_ingested_ratios": [
       "CET1",
@@ -4643,8 +4644,8 @@
         "credit_cost_pct": 0.0597,
         "effective_tax_rate": 0.2742,
         "comp_ratio": null,
-        "net_rev_idx": 143.14,
-        "net_inc_idx": 133.86
+        "net_rev_idx": 154.69,
+        "net_inc_idx": 193.26
       },
       "ltm": {
         "period_end": "LTM (2026-09-30)",
@@ -4688,6 +4689,75 @@
       },
       "quarterly": [
         {
+          "period_end": "2022-03-31",
+          "NII": 2717.6,
+          "NIR": 1315.2,
+          "NET_REV": 4032.8,
+          "NIE": 2440.1,
+          "NIE_COMP": null,
+          "PPNR": 1592.8,
+          "PCL": -48.3,
+          "OTHER_IMPAIRMENT": 0.0,
+          "ASSOCIATES_JV": 0.0,
+          "PTI": 1641.0,
+          "TAX": 517.5,
+          "NET_INC": 1123.5,
+          "nii_mix_pct": 0.6739,
+          "nir_mix_pct": 0.3261,
+          "efficiency_ratio": 0.6051,
+          "credit_cost_pct": -0.012,
+          "effective_tax_rate": 0.3154,
+          "comp_ratio": null,
+          "net_rev_idx": 100.0,
+          "net_inc_idx": 100.0
+        },
+        {
+          "period_end": "2022-06-30",
+          "NII": 2898.5,
+          "NIR": 1135.8,
+          "NET_REV": 4034.3,
+          "NIE": 2303.0,
+          "NIE_COMP": null,
+          "PPNR": 1731.3,
+          "PCL": -22.6,
+          "OTHER_IMPAIRMENT": 0.0,
+          "ASSOCIATES_JV": 0.0,
+          "PTI": 1754.0,
+          "TAX": 513.9,
+          "NET_INC": 1240.1,
+          "nii_mix_pct": 0.7185,
+          "nir_mix_pct": 0.2815,
+          "efficiency_ratio": 0.5709,
+          "credit_cost_pct": -0.0056,
+          "effective_tax_rate": 0.293,
+          "comp_ratio": null,
+          "net_rev_idx": 100.04,
+          "net_inc_idx": 110.37
+        },
+        {
+          "period_end": "2022-09-30",
+          "NII": 3106.4,
+          "NIR": 693.0,
+          "NET_REV": 3799.4,
+          "NIE": 2230.9,
+          "NIE_COMP": null,
+          "PPNR": 1568.5,
+          "PCL": 290.6,
+          "OTHER_IMPAIRMENT": 0.0,
+          "ASSOCIATES_JV": 0.0,
+          "PTI": 1277.8,
+          "TAX": 510.7,
+          "NET_INC": 767.2,
+          "nii_mix_pct": 0.8176,
+          "nir_mix_pct": 0.1824,
+          "efficiency_ratio": 0.5872,
+          "credit_cost_pct": 0.0765,
+          "effective_tax_rate": 0.3997,
+          "comp_ratio": null,
+          "net_rev_idx": 94.21,
+          "net_inc_idx": 68.28
+        },
+        {
           "period_end": "2022-12-31",
           "NII": 3371.0,
           "NIR": 987.3,
@@ -4707,8 +4777,8 @@
           "credit_cost_pct": 0.0388,
           "effective_tax_rate": 0.0323,
           "comp_ratio": null,
-          "net_rev_idx": 100.0,
-          "net_inc_idx": 100.0
+          "net_rev_idx": 108.07,
+          "net_inc_idx": 144.37
         },
         {
           "period_end": "2023-03-31",
@@ -4730,8 +4800,8 @@
           "credit_cost_pct": 0.0181,
           "effective_tax_rate": 0.2816,
           "comp_ratio": null,
-          "net_rev_idx": 108.09,
-          "net_inc_idx": 97.86
+          "net_rev_idx": 116.81,
+          "net_inc_idx": 141.28
         },
         {
           "period_end": "2023-06-30",
@@ -4753,8 +4823,8 @@
           "credit_cost_pct": 0.0397,
           "effective_tax_rate": 0.31,
           "comp_ratio": null,
-          "net_rev_idx": 110.62,
-          "net_inc_idx": 94.32
+          "net_rev_idx": 119.55,
+          "net_inc_idx": 136.17
         },
         {
           "period_end": "2023-09-30",
@@ -4776,8 +4846,8 @@
           "credit_cost_pct": 0.0657,
           "effective_tax_rate": 0.2837,
           "comp_ratio": null,
-          "net_rev_idx": 101.34,
-          "net_inc_idx": 74.48
+          "net_rev_idx": 109.52,
+          "net_inc_idx": 107.52
         },
         {
           "period_end": "2023-12-31",
@@ -4799,8 +4869,8 @@
           "credit_cost_pct": 0.0356,
           "effective_tax_rate": -0.004,
           "comp_ratio": null,
-          "net_rev_idx": 100.79,
-          "net_inc_idx": 96.63
+          "net_rev_idx": 108.92,
+          "net_inc_idx": 139.5
         },
         {
           "period_end": "2024-03-31",
@@ -4822,8 +4892,8 @@
           "credit_cost_pct": 0.0268,
           "effective_tax_rate": 0.2549,
           "comp_ratio": null,
-          "net_rev_idx": 101.12,
-          "net_inc_idx": 77.48
+          "net_rev_idx": 109.28,
+          "net_inc_idx": 111.86
         },
         {
           "period_end": "2024-06-30",
@@ -4845,8 +4915,8 @@
           "credit_cost_pct": -0.0123,
           "effective_tax_rate": 0.2719,
           "comp_ratio": null,
-          "net_rev_idx": 105.94,
-          "net_inc_idx": 96.23
+          "net_rev_idx": 114.49,
+          "net_inc_idx": 138.93
         },
         {
           "period_end": "2024-09-30",
@@ -4868,8 +4938,8 @@
           "credit_cost_pct": 0.0654,
           "effective_tax_rate": 0.2575,
           "comp_ratio": null,
-          "net_rev_idx": 111.72,
-          "net_inc_idx": 99.66
+          "net_rev_idx": 120.73,
+          "net_inc_idx": 143.88
         },
         {
           "period_end": "2024-12-31",
@@ -4891,8 +4961,8 @@
           "credit_cost_pct": 0.0173,
           "effective_tax_rate": 0.1562,
           "comp_ratio": null,
-          "net_rev_idx": 112.48,
-          "net_inc_idx": 99.48
+          "net_rev_idx": 121.55,
+          "net_inc_idx": 143.61
         },
         {
           "period_end": "2025-03-31",
@@ -4914,8 +4984,8 @@
           "credit_cost_pct": 0.0475,
           "effective_tax_rate": 0.2599,
           "comp_ratio": null,
-          "net_rev_idx": 115.11,
-          "net_inc_idx": 104.21
+          "net_rev_idx": 124.4,
+          "net_inc_idx": 150.45
         },
         {
           "period_end": "2025-06-30",
@@ -4937,8 +5007,8 @@
           "credit_cost_pct": 0.0482,
           "effective_tax_rate": 0.2476,
           "comp_ratio": null,
-          "net_rev_idx": 122.71,
-          "net_inc_idx": 109.82
+          "net_rev_idx": 132.61,
+          "net_inc_idx": 158.55
         },
         {
           "period_end": "2025-09-30",
@@ -4960,8 +5030,8 @@
           "credit_cost_pct": 0.0353,
           "effective_tax_rate": 0.23,
           "comp_ratio": null,
-          "net_rev_idx": 134.02,
-          "net_inc_idx": 139.74
+          "net_rev_idx": 144.84,
+          "net_inc_idx": 201.74
         },
         {
           "period_end": "2025-12-31",
@@ -4983,8 +5053,8 @@
           "credit_cost_pct": 0.0314,
           "effective_tax_rate": 0.2382,
           "comp_ratio": null,
-          "net_rev_idx": 132.0,
-          "net_inc_idx": 121.23
+          "net_rev_idx": 142.65,
+          "net_inc_idx": 175.02
         },
         {
           "period_end": "2026-03-31",
@@ -5006,8 +5076,8 @@
           "credit_cost_pct": 0.0649,
           "effective_tax_rate": 0.2587,
           "comp_ratio": null,
-          "net_rev_idx": 134.77,
-          "net_inc_idx": 125.22
+          "net_rev_idx": 145.65,
+          "net_inc_idx": 180.79
         },
         {
           "period_end": "2026-06-30",
@@ -5029,8 +5099,8 @@
           "credit_cost_pct": 0.0311,
           "effective_tax_rate": 0.2678,
           "comp_ratio": null,
-          "net_rev_idx": 138.78,
-          "net_inc_idx": 138.52
+          "net_rev_idx": 149.98,
+          "net_inc_idx": 199.97
         },
         {
           "period_end": "2026-09-30",
@@ -5052,8 +5122,8 @@
           "credit_cost_pct": 0.0597,
           "effective_tax_rate": 0.2742,
           "comp_ratio": null,
-          "net_rev_idx": 143.14,
-          "net_inc_idx": 133.86
+          "net_rev_idx": 154.69,
+          "net_inc_idx": 193.26
         }
       ]
     },

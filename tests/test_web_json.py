@@ -50,10 +50,9 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
     assert {r["entity_id"] for r in bt_data["records"]} >= REQUIRED_ENTITIES
     assert {r["entity_id"] for r in vb_data["annual"]} >= REQUIRED_ENTITIES
     assert {i["entity_id"] for i in sig_data["items"]} >= REQUIRED_ENTITIES
-    assert {b["entity_id"] for b in cmp_data["banks"]} >= REQUIRED_ENTITIES | {"HSBC", "STAN"}
+    assert {b["entity_id"] for b in cmp_data["banks"]} >= REQUIRED_ENTITIES | {"HSBC", "STAN", "BCS", "NWG", "LYG"}
     for b in cmp_data["banks"]:
-        expected_q = 16 if b["entity_id"] == "NWG" else 19
-        assert len(b["quarterly"]) == expected_q, f"{b['entity_id']} expected {expected_q} quarters in bank_compare.json"
+        assert len(b["quarterly"]) == 19, f"{b['entity_id']} expected 19 quarters in bank_compare.json"
 
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         db_rev = dict(

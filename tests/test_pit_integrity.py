@@ -90,7 +90,7 @@ def test_forecast_runs_gaap_identities_and_monotonic_stress() -> None:
         )
 
 
-@pytest.mark.parametrize("entity_id", ("HSBC", "STAN"))
+@pytest.mark.parametrize("entity_id", ("HSBC", "STAN", "BCS", "NWG", "LYG"))
 def test_ifrs_monotonic_credit_stress(entity_id: str) -> None:
     """IFRS 9 entities must also preserve PCL_BEAR > 0 and BEAR >= BASE >= BULL."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:

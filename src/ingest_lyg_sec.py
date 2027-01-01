@@ -36,7 +36,7 @@ _MONTHS = {
 
 
 def _parse_num(txt: str) -> float | None:
-    s = txt.replace("\xa0", " ").replace("£", "").replace("%", "").replace(",", "").strip()
+    s = txt.replace("\xa0", " ").replace("£", "").replace("bn", "").replace("%", "").replace(",", "").strip()
     if not s or s in ("-", "–", "—", "n/a", "nil"):
         return None
     neg = s.startswith("(") and s.endswith(")")
@@ -59,6 +59,38 @@ def _parse_period_header(txt: str) -> tuple[str, int, int] | None:
     yr = int(yr_s)
     q = {"03-31": 1, "06-30": 2, "09-30": 3, "12-31": 4}[md]
     return f"{yr}-{md}", yr, q
+
+
+def _expand_tr_cells(tr: object) -> list[str]:
+    """Expand td/th cells honoring colspan so blank 'Change %' cells keep column alignment."""
+    out: list[str] = []
+    for c in tr.find_all(["th", "td"]):
+        txt = re.sub(r"\s+", " ", c.get_text(" ", strip=True).replace("\xa0", " ")).strip()
+        try:
+            span = int(c.get("colspan", 1) or 1)
+        except (TypeError, ValueError):
+            span = 1
+        out.append(txt)
+        for _ in range(max(0, span - 1)):
+            out.append("")
+    return out
+
+
+def _map_numeric_cols_aligned(hdr_raw: list[str], row_raw: list[str]) -> dict[str, float]:
+    """Fallback aligner using colspan-expanded raw column indices (handles blank Change % cells)."""
+    out: dict[str, float] = {}
+    if not hdr_raw or len(row_raw) < len(hdr_raw):
+        return out
+    for idx, h in enumerate(hdr_raw):
+        if "change" in h.lower():
+            continue
+        p = _parse_period_header(h)
+        if not p:
+            continue
+        num = _parse_num(row_raw[idx])
+        if num is not None:
+            out[p[0]] = num
+    return out
 
 
 def _extract_row_numbers(tr: object) -> tuple[str, list[str]]:
@@ -206,34 +238,38 @@ def _parse_6k_html(
                     }
 
         # 2) Key Balance Sheet & Capital highlights table (Loans, Deposits, CET1)
-        elif "cet1 ratio" in t_text and "customer deposits" in t_text and "at " in t_text:
+        elif ("cet1 ratio" in t_text or "underlying loans and advances to customers" in t_text) and "customer deposits" in t_text and "at " in t_text:
             hdr_cells = [c.get_text(" ", strip=True) for c in trs[0].find_all(["th", "td"])]
+            hdr_raw = _expand_tr_cells(trs[0])[1:]
             for tr in trs[1:]:
                 lbl, rest = _extract_row_numbers(tr)
                 if not lbl:
                     continue
                 nums = [c for c in rest if c.strip() not in ("", "£m", "£bn")]
                 mapped = _map_numeric_cols(hdr_cells[1:], nums)
+                if not mapped:
+                    mapped = _map_numeric_cols_aligned(hdr_raw, _expand_tr_cells(tr)[1:])
                 for p_end, val in mapped.items():
                     if p_end < MIN_PERIOD or p_end > MAX_PERIOD:
                         continue
                     yr = int(p_end[:4])
                     q = {"03-31": 1, "06-30": 2, "09-30": 3, "12-31": 4}[p_end[5:]]
-                    if lbl.startswith("underlying loans and advances to customers"):
+                    mult = 1000.0 if val < 2000.0 else 1.0
+                    if lbl.startswith("underlying loans and advances to customers") or lbl.startswith("loans and advances to customers"):
                         out[(p_end, "TOTAL_LOANS")] = {
                             "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
                             "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
                             "filing_date": fdate, "metric_id": "TOTAL_LOANS",
-                            "value_m": round(val * 1000.0, 2), "source_url": source_url,
-                            "ecl_stage_note": "6-K IMS: Underlying loans and advances to customers (£bn x 1000)",
+                            "value_m": round(val * mult, 2), "source_url": source_url,
+                            "ecl_stage_note": "6-K: Loans and advances to customers (GBP £m)",
                         }
                     elif lbl.startswith("customer deposits"):
                         out[(p_end, "TOTAL_DEPOSITS")] = {
                             "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
                             "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
                             "filing_date": fdate, "metric_id": "TOTAL_DEPOSITS",
-                            "value_m": round(val * 1000.0, 2), "source_url": source_url,
-                            "ecl_stage_note": "6-K IMS: Customer deposits (£bn x 1000)",
+                            "value_m": round(val * mult, 2), "source_url": source_url,
+                            "ecl_stage_note": "6-K: Customer deposits (GBP £m)",
                         }
                     elif lbl == "cet1 ratio":
                         ratio = val / 100.0 if val > 1.0 else val
@@ -243,11 +279,81 @@ def _parse_6k_html(
                                 "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
                                 "filing_date": fdate, "metric_id": "CET1_RATIO",
                                 "value_m": round(ratio, 4), "source_url": source_url,
-                                "ecl_stage_note": "6-K IMS: CET1 ratio",
+                                "ecl_stage_note": "6-K: CET1 ratio",
                             }
 
-        # 3) Summary Balance Sheet table (Total assets, Total liabilities, Total equity)
-        elif "summary balance sheet" in t_text and "total assets" in t_text:
+        # 3) Summary / Full Balance Sheet table in exact £m (Total assets, Total liabilities, Total equity)
+        elif (
+            "summary balance sheet" in t_text
+            or ("cash and balances at central banks" in t_text and "total equity and liabilities" in t_text)
+        ) and "total assets" in t_text:
+            hdr_idx = next(
+                (i for i, r in enumerate(trs[:5]) if any(_parse_period_header(c.get_text(" ", strip=True)) for c in r.find_all(["th", "td"]))),
+                0,
+            )
+            hdr_cells = [c.get_text(" ", strip=True) for c in trs[hdr_idx].find_all(["th", "td"])]
+            hdr_raw = _expand_tr_cells(trs[hdr_idx])[1:]
+            bs_a: dict[str, float] = {}
+            bs_l: dict[str, float] = {}
+            bs_e: dict[str, float] = {}
+            bs_el: dict[str, float] = {}
+            for tr in trs[hdr_idx + 1:]:
+                lbl, rest = _extract_row_numbers(tr)
+                if not lbl:
+                    continue
+                nums = [c for c in rest if c.strip() not in ("", "£m", "£bn")]
+                mapped = _map_numeric_cols(hdr_cells[1:], nums)
+                if not mapped:
+                    mapped = _map_numeric_cols_aligned(hdr_raw, _expand_tr_cells(tr)[1:])
+                for p_end, val in mapped.items():
+                    if p_end < MIN_PERIOD or p_end > MAX_PERIOD:
+                        continue
+                    yr = int(p_end[:4])
+                    q = {"03-31": 1, "06-30": 2, "09-30": 3, "12-31": 4}[p_end[5:]]
+                    if lbl == "total assets":
+                        bs_a[p_end] = val
+                        out[(p_end, "TOTAL_ASSETS")] = {
+                            "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
+                            "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
+                            "filing_date": fdate, "metric_id": "TOTAL_ASSETS",
+                            "value_m": round(val, 2), "source_url": source_url,
+                            "ecl_stage_note": "6-K Summary BS: Total assets (GBP £m)",
+                        }
+                    elif lbl == "total liabilities":
+                        bs_l[p_end] = val
+                        out[(p_end, "TOTAL_LIABILITIES")] = {
+                            "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
+                            "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
+                            "filing_date": fdate, "metric_id": "TOTAL_LIABILITIES",
+                            "value_m": round(val, 2), "source_url": source_url,
+                            "ecl_stage_note": "6-K Summary BS: Total liabilities (GBP £m)",
+                        }
+                    elif lbl == "total equity":
+                        bs_e[p_end] = val
+                        out[(p_end, "TOTAL_EQUITY")] = {
+                            "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
+                            "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
+                            "filing_date": fdate, "metric_id": "TOTAL_EQUITY",
+                            "value_m": round(val, 2), "source_url": source_url,
+                            "ecl_stage_note": "6-K Summary BS: Total equity (GBP £m)",
+                        }
+                    elif lbl == "total equity and liabilities":
+                        bs_el[p_end] = val
+            # If Total liabilities row is omitted but Total equity and liabilities == Total assets, derive exactly
+            for p_end, a_val in bs_a.items():
+                if p_end not in bs_l and p_end in bs_e and p_end in bs_el and abs(bs_el[p_end] - a_val) <= 2.0:
+                    yr = int(p_end[:4])
+                    q = {"03-31": 1, "06-30": 2, "09-30": 3, "12-31": 4}[p_end[5:]]
+                    out[(p_end, "TOTAL_LIABILITIES")] = {
+                        "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
+                        "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
+                        "filing_date": fdate, "metric_id": "TOTAL_LIABILITIES",
+                        "value_m": round(a_val - bs_e[p_end], 2), "source_url": source_url,
+                        "ecl_stage_note": "6-K Summary BS: Total equity & liabilities - Total equity (exact £m)",
+                    }
+
+        # 4) Highlights Loans / Deposits / CET1 table inside H1 / FY 6-K (£bn x 1000)
+        elif "underlying loans and advances to customers" in t_text and "customer deposits" in t_text and "at " in t_text:
             hdr_cells = [c.get_text(" ", strip=True) for c in trs[0].find_all(["th", "td"])]
             for tr in trs[1:]:
                 lbl, rest = _extract_row_numbers(tr)
@@ -260,36 +366,39 @@ def _parse_6k_html(
                         continue
                     yr = int(p_end[:4])
                     q = {"03-31": 1, "06-30": 2, "09-30": 3, "12-31": 4}[p_end[5:]]
-                    if lbl == "total assets":
-                        out[(p_end, "TOTAL_ASSETS")] = {
+                    mult = 1000.0 if val < 2000.0 else 1.0
+                    if lbl.startswith("underlying loans and advances to customers"):
+                        out[(p_end, "TOTAL_LOANS")] = {
                             "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
                             "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
-                            "filing_date": fdate, "metric_id": "TOTAL_ASSETS",
-                            "value_m": round(val, 2), "source_url": source_url,
-                            "ecl_stage_note": "6-K Summary BS: Total assets (GBP £m)",
+                            "filing_date": fdate, "metric_id": "TOTAL_LOANS",
+                            "value_m": round(val * mult, 2), "source_url": source_url,
+                            "ecl_stage_note": "6-K H1/FY: Underlying loans and advances to customers (GBP £m)",
                         }
-                    elif lbl == "total liabilities":
-                        out[(p_end, "TOTAL_LIABILITIES")] = {
+                    elif lbl.startswith("customer deposits"):
+                        out[(p_end, "TOTAL_DEPOSITS")] = {
                             "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
                             "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
-                            "filing_date": fdate, "metric_id": "TOTAL_LIABILITIES",
-                            "value_m": round(val, 2), "source_url": source_url,
-                            "ecl_stage_note": "6-K Summary BS: Total liabilities (GBP £m)",
+                            "filing_date": fdate, "metric_id": "TOTAL_DEPOSITS",
+                            "value_m": round(val * mult, 2), "source_url": source_url,
+                            "ecl_stage_note": "6-K H1/FY: Customer deposits (GBP £m)",
                         }
-                    elif lbl == "total equity":
-                        out[(p_end, "TOTAL_EQUITY")] = {
-                            "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
-                            "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
-                            "filing_date": fdate, "metric_id": "TOTAL_EQUITY",
-                            "value_m": round(val, 2), "source_url": source_url,
-                            "ecl_stage_note": "6-K Summary BS: Total equity (GBP £m)",
-                        }
+                    elif lbl == "cet1 ratio":
+                        ratio = val / 100.0 if val > 1.0 else val
+                        if 0.05 <= ratio <= 0.30:
+                            out[(p_end, "CET1_RATIO")] = {
+                                "entity_id": "LYG", "accounting_regime": "IFRS_9", "currency": "GBP",
+                                "period_end": p_end, "fiscal_year": yr, "fiscal_quarter": q,
+                                "filing_date": fdate, "metric_id": "CET1_RATIO",
+                                "value_m": round(ratio, 4), "source_url": source_url,
+                                "ecl_stage_note": "6-K H1/FY: CET1 ratio",
+                            }
 
     return out
 
 
 def _collect_ims_filings(headers: dict[str, str]) -> list[tuple[str, str, str]]:
-    """Return oldest-first (filing_date, accn, primary_doc) for LYG Q1/Q3 IMS 6-Ks (2022-2026)."""
+    """Return oldest-first (filing_date, accn, primary_doc) for LYG Q1/Q3 IMS + H1/FY Results 6-Ks (2022-2026)."""
     sub = requests.get(f"https://data.sec.gov/submissions/CIK{LYG_CIK}.json", headers=headers, timeout=30).json()
     buckets = [sub["filings"]["recent"]]
     for fobj in sub["filings"].get("files", [])[:2]:
@@ -304,14 +413,19 @@ def _collect_ims_filings(headers: dict[str, str]) -> list[tuple[str, str, str]]:
             if f != "6-K" or d < "2022-04-01":
                 continue
             dl = (desc + " " + doc).lower()
-            if "interim management statement" in dl:
+            if "interim management statement" in dl or "lbg6-kims" in dl or (
+                ("half" in dl or "full year" in dl or "2025 results" in dl or "2024 results" in dl)
+                and "annual report" not in dl
+            ):
                 found.append((d, accn, doc))
 
-    # Deduplicate by filing_date and sort oldest-first so newer filings win updates.
-    by_date: dict[str, tuple[str, str, str]] = {}
+    # Keep BOTH RNS wire IMS and Lloyds-filed lbg6-kims filings on the same date (sorted so lbg6-kims runs last for exact £m BS)
+    by_key: dict[tuple[str, str], tuple[str, str, str]] = {}
     for item in found:
-        by_date[item[0]] = item
-    return sorted(by_date.values())
+        d, accn, doc = item
+        kind = "1_lbg" if "lbg6-kims" in doc.lower() else "0_rns"
+        by_key[(d, kind)] = item
+    return [by_key[k] for k in sorted(by_key)]
 
 
 def main() -> None:

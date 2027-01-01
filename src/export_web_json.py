@@ -273,15 +273,20 @@ def _build_bank_compare(con: object, generated_at: str) -> tuple[dict[str, objec
                 "efficiency_ratio": "NIE / NET_REV",
                 "credit_cost_pct": "PCL / NET_REV",
                 "effective_tax_rate": "TAX / PTI (null when PTI <= 0)",
-                "comp_ratio": "NIE_COMP / NET_REV (null for HSBC/STAN; not disclosed quarterly)",
+                "comp_ratio": "NIE_COMP / NET_REV (null for IFRS 9 banks; not disclosed quarterly)",
                 "bear_downside_pct": "(BEAR - BASE) / BASE (FY25 NET_INC)",
                 "bull_upside_pct": "(BULL - BASE) / BASE (FY25 NET_INC)",
                 "indexed_trend": "Series indexed to 2022-03-31 = 100.0 (null if base <= 0)",
             },
             "regime_caveat": (
                 "US GAAP banks apply CECL (ASC 326), recognizing lifetime expected credit losses upfront at origination. "
-                "IFRS 9 banks (HSBC, STAN) recognize 12-month ECL in Stage 1 and lifetime ECL only in Stages 2/3, and "
-                "include ASSOCIATES_JV / OTHER_IMPAIRMENT before PTI. Compare PPNR for pre-provision operating parity."
+                "IFRS 9 banks (HSBC, STAN, BCS, NWG, LYG) recognize 12-month ECL in Stage 1 and lifetime ECL only in Stages 2/3, and "
+                "include ASSOCIATES_JV / OTHER_IMPAIRMENT before PTI. For LYG (6-K IMS), ASSOCIATES_JV stores Restructuring + Volatility & other items. "
+                "Compare PPNR for pre-provision operating parity."
+            ),
+            "balance_sheet_coverage_note": (
+                "All 11 banks (JPM, BAC, C, WFC, GS, MS, HSBC, STAN, BCS, NWG, LYG): 19/19 quarters (2022-03-31..2026-09-30) "
+                "for A, L, E, Loans, Deposits ($0.00M/£0.00M A=L+E) and CET1_RATIO (Standardized for US GAAP; zero QoQ jumps > 1.5pp)."
             ),
             "business_model_caveat": (
                 "IB & Wealth peers (GS, MS) carry smaller traditional loan books than Universal banks "

@@ -1,10 +1,10 @@
-# US Big-6 G-SIB Point-in-Time FP&A Forecast & Variance Engine (`jpmc-pit-fpa-forecast-engine`)
+# 11-Bank G-SIB Point-in-Time FP&A Forecast & Variance Engine (`jpmc-pit-fpa-forecast-engine`)
 
 ## 1. Executive Summary
 
-This repository implements a cutoff-filtered corporate FP&A forecasting and variance prototype for the complete **US Big-6 G-SIB peer set** — **JPMorgan Chase (`JPM`)**, **Bank of America (`BAC`)**, **Citigroup (`C`)**, **Wells Fargo (`WFC`)**, **Goldman Sachs (`GS`)**, and **Morgan Stanley (`MS`)** — using public **SEC EDGAR** (`10-K`/`10-Q`/`10-K/A`/`10-Q/A` XBRL Company Facts plus `FilingSummary.xml` / `R*.htm` fallback for `BAC` and `C`), **ALFRED** real-time macro vintages (`16` quarterly vintages from `2023-03-31` to `2026-11-06`: `18,164` `DFF` rows, `578` `UNRATE` rows), and a **manually curated `significant_items` table** sourced from `10-Q`/`10-K`/earnings disclosures.
+This repository implements a cutoff-filtered corporate FP&A forecasting and variance prototype for **11 G-SIB peers** — the **US Big-6** (**`JPM`**, **`BAC`**, **`C`**, **`WFC`**, **`GS`**, **`MS`**; `US_GAAP` / CECL) plus **5 UK IFRS 9 peers** (**`HSBC`**, **`STAN`** in USD; **`BCS`**, **`NWG`**, **`LYG`** in GBP translated to USD via FRED `DEXUSUK`) — using public **SEC EDGAR** (`10-K`/`10-Q`/`10-K/A`/`10-Q/A` XBRL Company Facts plus `FilingSummary.xml` / `R*.htm` fallback for `BAC` and `C`, and Form `6-K` IMS HTML for `LYG`), official IR Excel Data Packs (`HSBC`, `STAN`, `BCS`, `NWG`), **ALFRED** real-time macro vintages (`16` quarterly vintages from `2023-03-31` to `2026-11-06`: `18,164` `DFF` rows, `578` `UNRATE` rows, plus `DEXUSUK` FX), and a **manually curated `significant_items` table** sourced from `10-Q`/`10-K`/earnings disclosures.
 
-Per-bank `FY25_PSEUDO_OOS` and `FY26_9P3_ROLLING` Excel Block 2 lines in `output/{JPM,BAC,C,WFC,GS,MS}_FY25_FY26_FPA_Model.xlsx` match DuckDB `forecast_runs` within **`$0.00005M`** for `PCL` and `NET_INC` (test gate `<= $0.5M`, `$1.0M` across all lines) when recalculated in LibreOffice.
+Per-bank `FY25_PSEUDO_OOS` and `FY26_9P3_ROLLING` Excel Block 2 lines in all **11** `output/*_FY25_FY26_FPA_Model.xlsx` workbooks match DuckDB `forecast_runs` within **`$0.00005M`** for `PCL` and `NET_INC` (test gate `<= $0.5M`, `$1.0M` across all lines) when recalculated in LibreOffice.
 
 ---
 
@@ -46,7 +46,7 @@ All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Per
 | **NWG** | 4,494.5 | 5,887.5 | 6,226.4 | 6,001.5 | 7,704.6 |
 | **LYG** | 3,683.0 | 5,458.8 | 5,860.3 | 6,357.7 | 6,270.4 |
 
-*Note: `HSBC` and `STAN` run via `src/ifrs_pipeline.py` (total-`NIE` inflation path, explicit `OTHER_IMPAIRMENT` & `ASSOCIATES_JV` pre-`PTI` bridge, `Comp Ratio = N/A — not disclosed quarterly`). **Restated-basis / non-PiT disclosure:** `HSBC` and `STAN` `FY24_ROLLING_ORIGIN` and `FY25_PSEUDO_OOS` backtests are **not** strict `filing_date <= cutoff_date` Point-in-Time runs because official IR Data Packs carry restated comparatives published after cutoff (`STAN` Q1 '23–Q3 '24 carry `2026-10-29`; `HSBC` Q4 '23–Q3 '24 carry `2025-02-19`, Q4 '22–Q3 '23 carry `2024-02-21` IFRS 17 restated). Both also currently have `unscreened_periods: ["ALL"]` (e.g., `HSBC` Q4 '23 `ASSOCIATES_JV = -$2,368.0M`, Q1 '23 `NIR = $11,212.0M`; `STAN` Q3 '23 `OTHER_IMPAIRMENT = $734.0M`).*
+*Note: All 5 UK IFRS 9 peers (`HSBC`, `STAN`, `BCS`, `NWG`, `LYG`) run via `src/ifrs_pipeline.py` (total-`NIE` inflation path, explicit `OTHER_IMPAIRMENT` & `ASSOCIATES_JV` pre-`PTI` bridge, `Comp Ratio = N/A — not disclosed quarterly`). **GBP → USD FX translation:** `BCS`, `NWG`, and `LYG` report in native **GBP £M** and are translated to USD $M via FRED **`DEXUSUK`** (`fx_avg_usd_per_gbp` for Income Statement flows, `fx_eop_usd_per_gbp` for Balance Sheet stocks; `CET1_RATIO` unscaled). **Restated-basis / non-PiT disclosure:** UK IFRS 9 `FY24_ROLLING_ORIGIN` and `FY25_PSEUDO_OOS` backtests are **not** strict `filing_date <= cutoff_date` Point-in-Time runs because official IR Data Packs carry restated comparatives published after cutoff (`STAN` Q1 '23–Q3 '24 carry `2026-10-29`; `HSBC` Q4 '23–Q3 '24 carry `2025-02-19`, Q4 '22–Q3 '23 carry `2024-02-21` IFRS 17 restated; `BCS`/`NWG` use latest comparative IR packs). All 5 IFRS 9 peers currently have `unscreened_periods: ["ALL"]` (e.g., `HSBC` Q4 '23 `ASSOCIATES_JV = -$2,368.0M`, Q1 '23 `NIR = $11,212.0M`; `STAN` Q3 '23 `OTHER_IMPAIRMENT = $734.0M`). **`LYG` `6-K` pre-`PTI` bridge:** In `src/ingest_lyg_sec.py`, `metric_id = 'ASSOCIATES_JV'` stores Lloyds's *Restructuring + Volatility & other items* pre-`PTI` bridge (documented in `ecl_stage_note`).*
 
 *Core-vs-Core comparison for JPM FY25 (stripping Q4 '25 `$2,200M` Apple Card provision net of 21% tax, `Core Actual = $58,786.0M`):* `BASE` Forecast (`$50,946.6M`) error is **`-13.3%`** vs. Naive (`$51,185.8M`) **`-12.9%`**.
 
@@ -100,8 +100,9 @@ All 6 US G-SIBs pass the strict **`$1.5M`** GAAP tie gate across all 19 quarters
    - **`C` and `WFC`** use `IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest` (pre-NCI / continuing ops) and **`MS`** uses `ProfitLoss`, whereas **`JPM`**, **`BAC`**, and **`GS`** use `NetIncomeLoss` so `PTI - TAX == NET_INC` ties exactly across all 19 quarters.
    - **`BAC` Jan 2026 Form 8-K (PAM / ITC Accounting Change):** Effective Q4 2025, Bank of America retrospectively adopted the proportional amortization method (PAM) for affordable housing and eligible wind renewable energy tax-credit investments (reclassifying `~$0.9B–$1.0B/qtr` from `NIR` Other Income to `TAX` Income Tax Expense, immaterial `NET_INC` impact) and changed solar ITC recognition timing. Comparative FY23 Q4 splices are skipped by `ingest_sec_xbrl.py`, and FY25 Q4 pairs FY25 `10-K` (`2026-02-25`) with restated 9M25 (`2026-10-30`). Note that `BAC` `FY25_PSEUDO_OOS` compares the pre-PAM 2024 baseline against post-PAM FY25 actuals (documented in `variance_bridges.json` `basis_note` and `BAC` `01_Exec_Summary`).
    - **`C` comparative row count:** `321` rows (vs. `324` for `JPM`/`WFC`/`MS`) due to 3 omitted comparative rows on an earlier filing; all 19 standalone quarters (`2022-03-31`–`2026-09-30`) are complete and pass `$0.0000M` GAAP ties.
-   - **IFRS 9 (`HSBC`, `STAN`):** Active 19-quarter datasets (`2022-03-31`–`2026-09-30`) ingested from official IR Data Packs via `src/parse_ifrs_datapack.py` + `src/ingest_ifrs_csv.py`, with full 6-tab live-formula Excel workbooks via `src/ifrs_pipeline.py`.
-   - **Balance Sheet & Capital (`raw_balance_sheet_items`):** All 8 banks have 19/19 quarters of `TOTAL_ASSETS`, `TOTAL_LIABILITIES`, `TOTAL_EQUITY`, `TOTAL_LOANS`, and `TOTAL_DEPOSITS` with `$0.00M` `A = L + E` ties. **`CET1_RATIO`** is populated for `HSBC` & `STAN` (`19/19` each) and stored as explicit **`NULL`** for the 6 US GAAP banks (not consistently tagged in `us-gaap` `companyfacts`).
+   - **IFRS 9 (`HSBC`, `STAN`, `BCS`, `NWG`, `LYG`):** All 5 peers now have **complete `19/19` quarterly Income Statements (`2022-03-31`–`2026-09-30`)** ingested from official IR Data Packs (`src/parse_ifrs_datapack.py`, `src/parse_gbp_ifrs.py`) and SEC EDGAR Form `6-K` IMS (`src/ingest_lyg_sec.py`) via `src/ingest_ifrs_csv.py`, with full 6-tab live-formula Excel workbooks via `src/ifrs_pipeline.py`.
+   - **Balance Sheet & Capital (`raw_balance_sheet_items`):**
+     - **All 11 banks (`JPM`, `BAC`, `C`, `WFC`, `GS`, `MS`, `HSBC`, `STAN`, `BCS`, `NWG`, `LYG`):** Complete **`19/19` quarters (`2022-03-31`–`2026-09-30`)** of `TOTAL_ASSETS`, `TOTAL_LIABILITIES`, `TOTAL_EQUITY`, `TOTAL_LOANS`, `TOTAL_DEPOSITS`, and **`CET1_RATIO`** (`$0.00M` / `£0.00M` `A = L + E` ties; Standardized CET1 for US GAAP via `src/ingest_us_cet1.py`, zero QoQ jumps `> 1.5pp` across all 209 cells).
 3. **Un-calibrated Driver Coefficients:** `nii_rate_sens_per_pp` (`0.035` in `BULL`/`BEAR`, `0.0` in `BASE`) and `pcl_unrate_mult` (`0.35`) are heuristic parameters rather than balance-sheet repricing or ASC 326 vintage loss models.
 
 ---
@@ -113,6 +114,9 @@ python src/db.py
 python src/ingest_fred.py
 python src/ingest_sec.py --entity ALL
 python src/ingest_sec_xbrl.py --entity ALL
+python src/ingest_bs_sec.py
+python src/ingest_us_cet1.py
+python src/ingest_lyg_sec.py
 python src/ingest_ifrs_csv.py
 python src/model_engine.py
 python src/variance_bridge.py

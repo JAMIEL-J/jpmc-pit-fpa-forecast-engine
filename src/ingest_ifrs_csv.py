@@ -243,6 +243,9 @@ def ingest_ifrs_directory(
         )
 
         if bs_rows:
+            bs_entities = sorted({r["entity_id"] for r in bs_rows})
+            bs_ph = ", ".join("?" for _ in bs_entities)
+            con.execute(f"DELETE FROM raw_balance_sheet_items WHERE entity_id IN ({bs_ph});", bs_entities)
             con.executemany(
                 """
                 INSERT INTO raw_balance_sheet_items (

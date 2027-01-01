@@ -148,9 +148,9 @@ def test_ifrs_excel_and_bridge_parity(entity_id: str) -> None:
             assert abs(xl_v - py_v) <= 0.5, f"[{entity_id}] {run_id} {scen} {tgt} {mid}: xl={xl_v} py={py_v}"
 
 
-@pytest.mark.parametrize("entity_id,expected_is_qtrs", [("BCS", 19), ("NWG", 16)])
+@pytest.mark.parametrize("entity_id,expected_is_qtrs", [("BCS", 19), ("NWG", 19), ("LYG", 19)])
 def test_gbp_ifrs_native_ties_and_fx_translation(entity_id: str, expected_is_qtrs: int) -> None:
-    """BCS and NWG CSVs must tie <= £1.5M natively and populate FX-translated USD rows in DuckDB."""
+    """BCS, NWG, and LYG CSVs must tie <= £1.5M natively and populate FX-translated USD rows in DuckDB."""
     csv_path = Path(__file__).resolve().parent.parent / "data" / "ifrs" / f"{entity_id.lower()}_quarterly.csv"
     assert csv_path.exists()
     is_by_p: dict[str, dict[str, float]] = {}

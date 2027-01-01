@@ -37,6 +37,23 @@ BCS_PACKS = [
     ("bcs_q32026.xlsx", "2026-10-22", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/Q32026Results/Q326-BPLC-Results-Tables.xlsx"),
 ]
 
+BCS_INTERIM_BS_PACKS = [
+    ("bcs_q12022.xlsx", "2022-04-28", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/Q12022Results/20220428-BPLC-Q122-Excel-tables.xlsx"),
+    ("bcs_h12022.xlsx", "2022-07-28", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/HY2022/20220728-Barclays-H122-Results-financial-tables.xlsx"),
+    ("bcs_q32022.xlsx", "2022-10-26", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/Q3022Results/20221026-Barclays-Q3-2022-Results-financial-tables.xlsx"),
+    ("bcs_q12023.xlsx", "2023-04-27", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/2023Q1Results/Barclays-Q12023-Excel-tables.xlsx"),
+    ("bcs_h12023.xlsx", "2023-07-27", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/H12023Results/Barclays-H12023-Excel-tables.xlsx"),
+    ("bcs_q32023.xlsx", "2023-10-24", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/Q32023Results/Barclays-Q32023-Excel-tables.xlsx"),
+    ("bcs_q12024.xlsx", "2024-04-25", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/Q12024Results/Q124-BPLC-Results-tables.xlsx"),
+    ("bcs_h12024.xlsx", "2024-08-01", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/H12024Results/HY24-BPLC-Results-Excel.xlsx"),
+    ("bcs_q32024.xlsx", "2024-10-24", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/Q32024Results/Q324-BPLC-Results-Excel.xlsx"),
+    ("bcs_q12025.xlsx", "2025-04-30", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/Q12025Results/Q125-BPLC-Results-Excel.xlsx"),
+    ("bcs_h12025.xlsx", "2025-07-29", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/H12025Results/H125-BPLC-Results-Excel.xlsx"),
+    ("bcs_q32025.xlsx", "2025-10-22", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/Q32025Results/Q325-BPLC-Results-Excel.xlsx"),
+    ("bcs_q12026.xlsx", "2026-04-29", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/Q12026Results/Q126-BPLC-Results-Tables.xlsx"),
+    ("bcs_h12026.xlsx", "2026-07-29", "https://home.barclays/content/dam/home-barclays/documents/investor-relations/ResultAnnouncements/H12026Results/Q226-BPLC-Results-Tables.xlsx"),
+]
+
 NWG_PACKS = [
     ("nwg_q42022.xlsx", "2023-02-17", "https://investors.natwestgroup.com/~/media/Files/R/RBS-IR-V2/results-center/17022023/nwg-excel-data.xlsx"),
     ("nwg_q42023.xlsx", "2024-02-16", "https://investors.natwestgroup.com/~/media/Files/R/RBS-IR-V2/results-center/16022024/nwg-excel-data-2023.xlsx"),
@@ -156,7 +173,7 @@ def _parse_bcs_pack(xlsx_path: Path, filing_date: str, source_url: str) -> dict[
                 "value_m": round(float(val), 2), "source_url": source_url, "ecl_stage_note": note,
             }
 
-        # BS items are in £bn -> multiply by 1000 to £m
+        # BS items are in £bn -> multiply by 1000 to £m (do not overwrite exact £m from Condensed BS)
         for mid, hit, mult in (
             ("TOTAL_ASSETS", r_assets, 1000.0),
             ("TOTAL_LOANS", r_loans, 1000.0),
@@ -175,6 +192,130 @@ def _parse_bcs_pack(xlsx_path: Path, filing_date: str, source_url: str) -> dict[
                     "source_url": source_url,
                     "ecl_stage_note": f"Group Qrtly: {hit[1] if hit else mid}",
                 }
+
+    # Condensed consolidated BS (exact £m for Total assets, Total liabilities, Total equity)
+    wb = openpyxl.load_workbook(xlsx_path, data_only=True, read_only=True)
+    bs_sname = next((s for s in wb.sheetnames if s.strip().lower().startswith("condensed consolidated bs")), None)
+    if bs_sname is not None:
+        ws_bs = wb[bs_sname]
+        bs_rows = list(ws_bs.iter_rows(min_row=1, max_row=55, values_only=True))
+        wb.close()
+        bs_cols: list[tuple[int, str, int, int]] = []
+        for r in bs_rows[:6]:
+            for ci, v in enumerate(r):
+                if v is None:
+                    continue
+                p_str: str | None = None
+                if isinstance(v, datetime):
+                    p_str = v.strftime("%Y-%m-%d")
+                else:
+                    m_dmy = re.search(r"(\d{2})\.(\d{2})\.(\d{2})", str(v))
+                    if m_dmy:
+                        dd, mm, yy = m_dmy.groups()
+                        p_str = f"20{yy}-{mm}-{dd}"
+                if p_str and MIN_PERIOD <= p_str <= MAX_PERIOD:
+                    fy_b = int(p_str[:4])
+                    fq_b = {"03-31": 1, "06-30": 2, "09-30": 3, "12-31": 4}.get(p_str[5:], 0)
+                    if fq_b:
+                        bs_cols.append((ci, p_str, fy_b, fq_b))
+            if bs_cols:
+                break
+        def _find_exact(rows_list: list[tuple[object, ...]], label: str) -> tuple[int, str] | None:
+            for idx, r in enumerate(rows_list):
+                for col_i in (0, 1):
+                    if col_i < len(r) and r[col_i] is not None:
+                        lbl = str(r[col_i]).strip()
+                        if lbl.lower() == label.lower():
+                            return idx, lbl
+            return None
+
+        r_bs_a = _find_exact(bs_rows, "total assets")
+        r_bs_l = _find_exact(bs_rows, "total liabilities")
+        r_bs_e = _find_exact(bs_rows, "total equity")
+        for ci, p_end, fy_b, fq_b in bs_cols:
+            for mid, hit in (("TOTAL_ASSETS", r_bs_a), ("TOTAL_LIABILITIES", r_bs_l), ("TOTAL_EQUITY", r_bs_e)):
+                if hit is None or ci >= len(bs_rows[hit[0]]):
+                    continue
+                val = _to_float(bs_rows[hit[0]][ci])
+                if val is None:
+                    continue
+                out[(p_end, mid)] = {
+                    "entity_id": "BCS", "accounting_regime": "IFRS_9", "currency": "GBP",
+                    "period_end": p_end, "fiscal_year": fy_b, "fiscal_quarter": fq_b,
+                    "filing_date": filing_date, "metric_id": mid,
+                    "value_m": round(float(val), 2), "source_url": source_url,
+                    "ecl_stage_note": f"{bs_sname}: {hit[1]} (GBP £m)",
+                }
+    else:
+        wb.close()
+    return out
+
+
+def _parse_bcs_condensed_bs(xlsx_path: Path, filing_date: str, source_url: str) -> dict[tuple[str, str], dict[str, object]]:
+    """Extract exact £m Total assets, Total liabilities, Total equity from Condensed consolidated BS."""
+    out: dict[tuple[str, str], dict[str, object]] = {}
+    wb = openpyxl.load_workbook(xlsx_path, data_only=True, read_only=True)
+    bs_sname = next((s for s in wb.sheetnames if s.strip().lower().startswith("condensed consolidated bs")), None)
+    if bs_sname is None:
+        wb.close()
+        return out
+    bs_rows = list(wb[bs_sname].iter_rows(min_row=1, max_row=60, values_only=True))
+    wb.close()
+
+    bs_cols: list[tuple[int, str, int, int]] = []
+    for r in bs_rows[:8]:
+        for ci, v in enumerate(r):
+            if v is None:
+                continue
+            p_str: str | None = None
+            if isinstance(v, datetime):
+                p_str = v.strftime("%Y-%m-%d")
+            else:
+                vs = str(v)
+                m_dmy = re.search(r"(\d{2})\.(\d{2})\.(\d{2})", vs)
+                if m_dmy:
+                    dd, mm, yy = m_dmy.groups()
+                    p_str = f"20{yy}-{mm}-{dd}"
+                else:
+                    m_txt = re.search(r"(31|30|28|29)\s+(mar(?:ch)?|jun(?:e)?|sep(?:t|tember)?|dec(?:ember)?)\s+(20\d{2})", vs, re.I)
+                    if m_txt:
+                        mon_k = m_txt.group(2).lower()
+                        md = {"mar": "03-31", "march": "03-31", "jun": "06-30", "june": "06-30", "sep": "09-30", "sept": "09-30", "september": "09-30", "dec": "12-31", "december": "12-31"}[mon_k]
+                        p_str = f"{m_txt.group(3)}-{md}"
+            if p_str and MIN_PERIOD <= p_str <= MAX_PERIOD:
+                fy_b = int(p_str[:4])
+                fq_b = {"03-31": 1, "06-30": 2, "09-30": 3, "12-31": 4}.get(p_str[5:], 0)
+                if fq_b:
+                    bs_cols.append((ci, p_str, fy_b, fq_b))
+        if bs_cols:
+            break
+
+    def _find_exact(label: str) -> tuple[int, str] | None:
+        for idx, r in enumerate(bs_rows):
+            for col_i in (0, 1):
+                if col_i < len(r) and r[col_i] is not None:
+                    lbl = str(r[col_i]).strip()
+                    if lbl.lower() == label.lower():
+                        return idx, lbl
+        return None
+
+    r_bs_a = _find_exact("total assets")
+    r_bs_l = _find_exact("total liabilities")
+    r_bs_e = _find_exact("total equity")
+    for ci, p_end, fy_b, fq_b in bs_cols:
+        for mid, hit in (("TOTAL_ASSETS", r_bs_a), ("TOTAL_LIABILITIES", r_bs_l), ("TOTAL_EQUITY", r_bs_e)):
+            if hit is None or ci >= len(bs_rows[hit[0]]):
+                continue
+            val = _to_float(bs_rows[hit[0]][ci])
+            if val is None:
+                continue
+            out[(p_end, mid)] = {
+                "entity_id": "BCS", "accounting_regime": "IFRS_9", "currency": "GBP",
+                "period_end": p_end, "fiscal_year": fy_b, "fiscal_quarter": fq_b,
+                "filing_date": filing_date, "metric_id": mid,
+                "value_m": round(float(val), 2), "source_url": source_url,
+                "ecl_stage_note": f"{bs_sname}: {hit[1]} (GBP £m)",
+            }
     return out
 
 
@@ -227,7 +368,7 @@ def _nwg_cols_by_period(rows: list[tuple[object, ...]], mode: str) -> list[tuple
 def _parse_nwg_pack(xlsx_path: Path, filing_date: str, source_url: str) -> dict[tuple[str, str], dict[str, object]]:
     wb = openpyxl.load_workbook(xlsx_path, data_only=True, read_only=True)
     is_rows = list(wb["1.1 - Income Statement"].iter_rows(min_row=1, max_row=30, values_only=True))
-    bs_rows = list(wb["1.2 - Balance Sheet"].iter_rows(min_row=1, max_row=40, values_only=True))
+    bs_rows = list(wb["1.2 - Balance Sheet"].iter_rows(min_row=1, max_row=55, values_only=True))
     cap_sheet = next((s for s in wb.sheetnames if "capital" in s.lower()), None)
     cap_rows = list(wb[cap_sheet].iter_rows(min_row=1, max_row=18, values_only=True)) if cap_sheet else []
     wb.close()
@@ -240,9 +381,9 @@ def _parse_nwg_pack(xlsx_path: Path, filing_date: str, source_url: str) -> dict[
     r_rev = _find_row(is_rows, ("total income",))
     r_nie = _find_row(is_rows, ("operating expenses",))
     r_pcl = _find_row(is_rows, ("impairment (losses)", "impairment losses"))
-    r_pti = _find_row(is_rows, ("operating profit before tax",))
+    r_pti = _find_row(is_rows, ("operating profit before tax", "operating (loss)/profit before tax"))
     r_tax = _find_row(is_rows, ("tax credit/(charge)", "tax charge", "tax (charge)"))
-    r_ni = _find_row(is_rows, ("profit from continuing operations", "profit for the period"))
+    r_ni = _find_row(is_rows, ("profit from continuing operations", "(loss)/profit from continuing operations", "profit for the period", "(loss)/profit for the period"))
 
     for c_idx, p_end, fy, fq in _nwg_cols_by_period(is_rows, "is"):
         def _g(hit: tuple[int, str] | None) -> float | None:
@@ -349,7 +490,20 @@ def _write_and_audit(entity_id: str, rows: dict[tuple[str, str], dict[str, objec
 def main() -> None:
     bcs: dict[tuple[str, str], dict[str, object]] = {}
     for fn, fd, url in BCS_PACKS:
-        bcs.update(_parse_bcs_pack(RAW_DIR / fn, fd, url))
+        parsed = _parse_bcs_pack(RAW_DIR / fn, fd, url)
+        for k, row in parsed.items():
+            # Never overwrite exact £m Condensed consolidated BS TOTAL_ASSETS with rounded £bn*1000
+            if k[1] == "TOTAL_ASSETS" and k in bcs and "Condensed consolidated BS" in str(bcs[k]["ecl_stage_note"]) and "Group Qrtly" in str(row["ecl_stage_note"]):
+                continue
+            bcs[k] = row
+    # Backfill interim Q1/H1/Q3 TOTAL_ASSETS/TOTAL_LIABILITIES/TOTAL_EQUITY in exact £m
+    for fn, fd, url in BCS_INTERIM_BS_PACKS:
+        p = RAW_DIR / fn
+        if not p.exists():
+            continue
+        for k, row in _parse_bcs_condensed_bs(p, fd, url).items():
+            if k not in bcs or (k[1] == "TOTAL_ASSETS" and "Group Qrtly" in str(bcs[k]["ecl_stage_note"])):
+                bcs[k] = row
     _write_and_audit("BCS", bcs, IFRS_DIR / "bcs_quarterly.csv")
 
     nwg: dict[tuple[str, str], dict[str, object]] = {}

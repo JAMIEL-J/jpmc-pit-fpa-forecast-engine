@@ -1,8 +1,8 @@
 name: Refresh Data
 
-# Note (M8): Weekly refresh ingests new US GAAP SEC filings and ALFRED macro vintages.
-# Model cutoffs (2024-12-31, 2026-11-06) advance only on explicit quarterly releases,
-# and IFRS 9 peers (HSBC, STAN) refresh manually from IR Data Packs (data/ifrs/raw/ is gitignored).
+# Note (M8): Weekly refresh ingests new US GAAP SEC filings, LYG SEC 6-K filings,
+# best-effort UK IFRS 9 IR Data Packs (HSBC, STAN, BCS, NWG), and ALFRED macro + DEXUSUK FX vintages.
+# Model cutoffs (2024-12-31, 2026-11-06) advance only on explicit quarterly releases.
 
 on:
   schedule:
@@ -25,7 +25,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libreoffice-calc
           pip install -r requirements.txt ruff
-      - name: Check for newer HSBC/STAN IR Data Packs (non-blocking)
+      - name: Check for newer UK IFRS 9 IR Data Packs (HSBC/STAN/BCS/NWG, non-blocking)
         continue-on-error: true
         run: python src/fetch_ifrs_datapacks.py --non-blocking
       - name: Lint & refresh SEC, IFRS, models, workbooks, previews & JSON
@@ -37,6 +37,7 @@ jobs:
           python src/ingest_sec.py --entity ALL
           python src/ingest_sec_xbrl.py --entity ALL
           python src/ingest_bs_sec.py
+          python src/ingest_us_cet1.py
           python src/ingest_lyg_sec.py
           python src/ingest_ifrs_csv.py
           python src/model_engine.py

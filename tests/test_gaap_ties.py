@@ -84,7 +84,7 @@ def test_pit_2026_11_06_gaap_ties(entity_id: str) -> None:
     _assert_gaap_ties(quarters, f"v_pit_2026_11_06[{entity_id}]")
 
 
-@pytest.mark.parametrize("entity_id", ENTITIES + ("HSBC", "STAN"))
+@pytest.mark.parametrize("entity_id", ENTITIES + ("HSBC", "STAN", "BCS", "NWG", "LYG"))
 def test_standalone_quarter_net_rev_magnitude(entity_id: str) -> None:
     """Guard against 9M/12M YTD leakage into standalone quarters (e.g., C6, STAN C8)."""
     import statistics

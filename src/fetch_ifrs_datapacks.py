@@ -1,4 +1,6 @@
-"""Best-effort, non-blocking auto-fetcher for HSBC and STAN IFRS 9 IR Data Packs.
+"""Best-effort, non-blocking auto-fetcher for HSBC, STAN, BCS, and NWG IFRS 9 IR Data Packs.
+
+(Note: LYG auto-refreshes directly from SEC EDGAR Form 6-K via `src/ingest_lyg_sec.py`.)
 
 Checks official IR pages for newer quarterly Excel Data Packs than recorded in
 `data/ifrs/latest_sources.json`. Downloads to a temp file in `data/ifrs/raw/`,
@@ -25,6 +27,11 @@ from urllib.parse import urljoin
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.parse_gbp_ifrs import (
+    _parse_bcs_condensed_bs,
+    _parse_bcs_pack,
+    _parse_nwg_pack,
+)
 from src.parse_ifrs_datapack import (
     CSV_COLUMNS,
     IFRS_DIR,
@@ -37,6 +44,8 @@ from src.parse_ifrs_datapack import (
 LATEST_SOURCES_PATH = IFRS_DIR / "latest_sources.json"
 HSBC_IR_URL = "https://www.hsbc.com/investors/results-and-announcements/all-reporting"
 STAN_IR_URL = "https://www.sc.com/en/investors/financial-results/"
+BCS_IR_URL = "https://home.barclays/investor-relations/reports-and-events/financial-results/"
+NWG_IR_URL = "https://investors.natwestgroup.com/results-centre"
 
 BROWSER_HEADERS = {
     "User-Agent": (
@@ -55,11 +64,29 @@ _STAN_LINK_RE = re.compile(
     r"""href=["']([^"']*standard-chartered-plc-[^"']*-data-pack\.xlsx[^"']*)["']""",
     re.IGNORECASE,
 )
+_BCS_LINK_RE = re.compile(
+    r"""href=["']([^"']*ResultAnnouncements/[^"']*BPLC-Results-(?:Tables|Excel)\.xlsx[^"']*)["']""",
+    re.IGNORECASE,
+)
+_NWG_LINK_RE = re.compile(
+    r"""href=["']([^"']*nwg[^"']*financial-supplement\.xlsx[^"']*)["']""",
+    re.IGNORECASE,
+)
 
 
 def _parse_year_quarter(url: str) -> tuple[int, int] | None:
-    """Extract sortable (year, quarter) from HSBC or STAN Data Pack URLs."""
+    """Extract sortable (year, quarter) from HSBC, STAN, BCS, or NWG Data Pack URLs."""
     name = url.rsplit("/", 1)[-1].split("?")[0].lower()
+    # e.g., q326-bplc-results-tables.xlsx or fy25-bplc-results-excel.xlsx
+    m = re.search(r"(?:^|[-_/])q([1-4])(\d{2})(?:[-_.]|$)", name)
+    if m:
+        return 2000 + int(m.group(2)), int(m.group(1))
+    m = re.search(r"(?:^|[-_/])fy(\d{2})(?:[-_.]|$)", name)
+    if m:
+        return 2000 + int(m.group(1)), 4
+    m = re.search(r"(?:^|[-_/])(?:h1|hy)(\d{2})(?:[-_.]|$)", name)
+    if m:
+        return 2000 + int(m.group(1)), 2
     # e.g., 261027-3q-2026-data-pack-excel-file.xlsx or 4q-2025
     m = re.search(r"([1-4])q[-_]?(\d{4})", name)
     if m:
@@ -206,11 +233,20 @@ def _check_entity(
         today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         if entity_id == "HSBC":
             new_rows = _parse_hsbc_pack(tmp_xlsx, today_iso, newest_url)
-        else:
+        elif entity_id == "STAN":
             new_rows = _parse_stan_q326(tmp_xlsx)
             for r in new_rows.values():
                 r["filing_date"] = today_iso
                 r["source_url"] = newest_url
+        elif entity_id == "BCS":
+            new_rows = _parse_bcs_pack(tmp_xlsx, today_iso, newest_url)
+            for k, row in _parse_bcs_condensed_bs(tmp_xlsx, today_iso, newest_url).items():
+                if k not in new_rows or (k[1] == "TOTAL_ASSETS" and "Group Qrtly" in str(new_rows[k]["ecl_stage_note"])):
+                    new_rows[k] = row
+        elif entity_id == "NWG":
+            new_rows = _parse_nwg_pack(tmp_xlsx, today_iso, newest_url)
+        else:
+            new_rows = {}
 
         if not new_rows:
             print(f"[{entity_id}] WARNING: Parsed 0 rows from {newest_url}; keeping existing CSV.")
@@ -246,6 +282,8 @@ def main(argv: list[str] | None = None) -> int:
     specs = [
         ("HSBC", HSBC_IR_URL, _HSBC_LINK_RE, IFRS_DIR / "hsbc_quarterly.csv"),
         ("STAN", STAN_IR_URL, _STAN_LINK_RE, IFRS_DIR / "stan_quarterly.csv"),
+        ("BCS", BCS_IR_URL, _BCS_LINK_RE, IFRS_DIR / "bcs_quarterly.csv"),
+        ("NWG", NWG_IR_URL, _NWG_LINK_RE, IFRS_DIR / "nwg_quarterly.csv"),
     ]
 
     had_error = False

@@ -1,4 +1,4 @@
-"""Balance sheet & capital identity, positivity, and CET1 range sanity tests for all 8 banks."""
+"""Balance sheet & capital identity, positivity, and CET1 range sanity tests for all 11 banks."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import duckdb
 import pytest
 
 DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
-ALL_ENTITIES = ("JPM", "BAC", "C", "WFC", "GS", "MS", "HSBC", "STAN")
+ALL_ENTITIES = ("JPM", "BAC", "C", "WFC", "GS", "MS", "HSBC", "STAN", "BCS", "NWG", "LYG")
 BS_TOL_M = 5.0
 
 
@@ -32,7 +32,7 @@ def test_balance_sheet_identity_and_assets_positive(entity_id: str) -> None:
         assert stype == expected_st, f"[{entity_id}] {p_end} {mid} wrong statement_type={stype}"
         by_p.setdefault(str(p_end), {})[mid] = None if val is None else float(val)
 
-    required_bs = ("TOTAL_ASSETS", "TOTAL_LIABILITIES", "TOTAL_EQUITY", "TOTAL_LOANS", "TOTAL_DEPOSITS")
+    required_bs = ("TOTAL_ASSETS", "TOTAL_LIABILITIES", "TOTAL_EQUITY", "TOTAL_LOANS", "TOTAL_DEPOSITS", "CET1_RATIO")
     assert len(by_p) == 19, f"[{entity_id}] expected 19 quarters, got {len(by_p)}"
     for mid in required_bs:
         non_null = sum(1 for m in by_p.values() if m.get(mid) is not None)
