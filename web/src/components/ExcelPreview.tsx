@@ -1,11 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, FunctionSquare, Table2 } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Crosshair,
+  FunctionSquare,
+  Keyboard,
+  Maximize2,
+  Minimize2,
+  ShieldCheck,
+  Table2,
+} from 'lucide-react';
 import type { WorkbookPreview } from '../types';
 import {
   colIndexToLetter,
   expandSameSheetPrecedents,
   formatCellDisplay,
   isNumericFmt,
+  letterToColIndex,
   parseRef,
 } from '../utils/format';
 
@@ -13,6 +31,11 @@ interface ExcelPreviewProps {
   preview: WorkbookPreview | null;
   loading: boolean;
   error: string | null;
+}
+
+interface NavLocation {
+  sheet: string;
+  coord: string;
 }
 
 const DEFAULT_SELECTED: Record<string, string> = {
@@ -24,9 +47,30 @@ const DEFAULT_SELECTED: Record<string, string> = {
   '06_Checks': 'D18',
 };
 
+const ERROR_TOKENS = ['#REF!', '#DIV/0!', '#VALUE!', '#NAME?', '#N/A', '#NUM!'];
+
+function parseCoord(coord: string): { col: number; row: number } | null {
+  const m = /^([A-Z]+)(\d+)$/.exec(coord);
+  if (!m) return null;
+  return { col: letterToColIndex(m[1]), row: Number(m[2]) };
+}
+
+function isErrorValue(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  return ERROR_TOKENS.some((tok) => val.includes(tok));
+}
+
 export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
   const [activeSheet, setActiveSheet] = useState<string>('04_Model_Forecast');
   const [selectedCoord, setSelectedCoord] = useState<string>('K12');
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [highlighterOn, setHighlighterOn] = useState<boolean>(true);
+  const [verifyMode, setVerifyMode] = useState<boolean>(false);
+  const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
+  const [navHistory, setNavHistory] = useState<NavLocation[]>([]);
+  const [refCycleIdx, setRefCycleIdx] = useState<number>(0);
+
+  const containerRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -35,6 +79,8 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
       ? activeSheet
       : preview.sheets[0];
     setActiveSheet(sheet);
+    setNavHistory([]);
+    setRefCycleIdx(0);
     const sheetObj = preview.data[sheet];
     if (sheetObj && !sheetObj.cells[selectedCoord]) {
       const preferred = DEFAULT_SELECTED[sheet];
@@ -46,13 +92,57 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
     }
   }, [preview?.entity_id]);
 
+  // Lock background scroll in fullscreen overlay mode
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    containerRef.current?.focus();
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [isFullscreen]);
+
   const sheetData = preview?.data[activeSheet] ?? null;
   const selectedCell = sheetData?.cells[selectedCoord];
+  const selectedPos = useMemo(() => parseCoord(selectedCoord), [selectedCoord]);
 
   const precedentHighlights = useMemo(() => {
     if (!selectedCell?.refs?.length) return new Set<string>();
     return expandSameSheetPrecedents(selectedCell.refs, activeSheet);
   }, [selectedCell, activeSheet]);
+
+  const sheetVerificationStats = useMemo(() => {
+    if (!sheetData) {
+      return { formulas: 0, crossLinks: 0, inputs: 0, errors: 0 };
+    }
+    let formulas = 0;
+    let crossLinks = 0;
+    let inputs = 0;
+    let errors = 0;
+    for (const cell of Object.values(sheetData.cells)) {
+      if (isErrorValue(cell.v)) errors += 1;
+      if (cell.f) {
+        formulas += 1;
+        if (cell.refs?.some((r) => r.includes('!'))) crossLinks += 1;
+      } else if (typeof cell.v === 'number') {
+        inputs += 1;
+      }
+    }
+    return { formulas, crossLinks, inputs, errors };
+  }, [sheetData]);
+
+  const formulaCoords = useMemo(() => {
+    if (!sheetData) return [];
+    const list: Array<{ coord: string; row: number; col: number }> = [];
+    for (const [coord, cell] of Object.entries(sheetData.cells)) {
+      if (!cell.f) continue;
+      const pos = parseCoord(coord);
+      if (pos) list.push({ coord, ...pos });
+    }
+    list.sort((a, b) => (a.row !== b.row ? a.row - b.row : a.col - b.col));
+    return list.map((x) => x.coord);
+  }, [sheetData]);
 
   const columns = useMemo(() => {
     if (!sheetData) return [];
@@ -72,41 +162,246 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
     return out;
   }, [sheetData]);
 
-  function handleTabClick(sheetName: string) {
-    setActiveSheet(sheetName);
-    const targetSheet = preview?.data[sheetName];
-    const preferred = DEFAULT_SELECTED[sheetName];
-    if (targetSheet && preferred && targetSheet.cells[preferred]) {
-      setSelectedCoord(preferred);
-    } else if (targetSheet) {
-      setSelectedCoord(Object.keys(targetSheet.cells)[0] ?? 'A1');
-    } else {
-      setSelectedCoord('A1');
-    }
-  }
-
-  function handleJumpToRef(rawRef: string) {
-    if (!preview) return;
-    const parsed = parseRef(rawRef);
-    if (!parsed) return;
-    const targetSheet = parsed.sheet ?? activeSheet;
-    if (!preview.data[targetSheet]) return;
-    setActiveSheet(targetSheet);
-    setSelectedCoord(parsed.startCoord);
-
+  const scrollToCoord = useCallback((coord: string) => {
     requestAnimationFrame(() => {
-      const el = scrollRef.current?.querySelector(
-        `[data-coord="${parsed.startCoord}"]`
-      );
+      const el = scrollRef.current?.querySelector(`[data-coord="${coord}"]`);
       if (el instanceof HTMLElement) {
         el.scrollIntoView({
-          block: 'center',
-          inline: 'center',
+          block: 'nearest',
+          inline: 'nearest',
           behavior: 'smooth',
         });
       }
     });
-  }
+  }, []);
+
+  const handleTabClick = useCallback(
+    (sheetName: string, recordHistory = false) => {
+      if (recordHistory && sheetName !== activeSheet) {
+        setNavHistory((prev) => [
+          ...prev.slice(-24),
+          { sheet: activeSheet, coord: selectedCoord },
+        ]);
+      }
+      setActiveSheet(sheetName);
+      setRefCycleIdx(0);
+      const targetSheet = preview?.data[sheetName];
+      const preferred = DEFAULT_SELECTED[sheetName];
+      const nextCoord =
+        targetSheet && preferred && targetSheet.cells[preferred]
+          ? preferred
+          : targetSheet
+            ? Object.keys(targetSheet.cells)[0] ?? 'A1'
+            : 'A1';
+      setSelectedCoord(nextCoord);
+      scrollToCoord(nextCoord);
+    },
+    [activeSheet, selectedCoord, preview, scrollToCoord]
+  );
+
+  const handleJumpToRef = useCallback(
+    (rawRef: string) => {
+      if (!preview) return;
+      const parsed = parseRef(rawRef);
+      if (!parsed) return;
+      const targetSheet = parsed.sheet ?? activeSheet;
+      if (!preview.data[targetSheet]) return;
+
+      setNavHistory((prev) => [
+        ...prev.slice(-24),
+        { sheet: activeSheet, coord: selectedCoord },
+      ]);
+      setActiveSheet(targetSheet);
+      setSelectedCoord(parsed.startCoord);
+      setRefCycleIdx(0);
+      scrollToCoord(parsed.startCoord);
+    },
+    [preview, activeSheet, selectedCoord, scrollToCoord]
+  );
+
+  const handleJumpBack = useCallback(() => {
+    setNavHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setActiveSheet(last.sheet);
+      setSelectedCoord(last.coord);
+      setRefCycleIdx(0);
+      scrollToCoord(last.coord);
+      return prev.slice(0, -1);
+    });
+  }, [scrollToCoord]);
+
+  const handleStepFormula = useCallback(
+    (direction: 1 | -1) => {
+      if (formulaCoords.length === 0) return;
+      const curIdx = formulaCoords.indexOf(selectedCoord);
+      const nextIdx =
+        curIdx === -1
+          ? direction === 1
+            ? 0
+            : formulaCoords.length - 1
+          : (curIdx + direction + formulaCoords.length) % formulaCoords.length;
+      const nextCoord = formulaCoords[nextIdx];
+      setSelectedCoord(nextCoord);
+      setRefCycleIdx(0);
+      scrollToCoord(nextCoord);
+    },
+    [formulaCoords, selectedCoord, scrollToCoord]
+  );
+
+  const handleCyclePrecedent = useCallback(() => {
+    const refs = selectedCell?.refs;
+    if (!refs || refs.length === 0) return;
+    const idx = refCycleIdx % refs.length;
+    setRefCycleIdx((idx + 1) % refs.length);
+    handleJumpToRef(refs[idx]);
+  }, [selectedCell, refCycleIdx, handleJumpToRef]);
+
+  const handleKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLElement>) => {
+      if (!sheetData || !preview) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      const key = e.key;
+
+      // Fullscreen exit
+      if (key === 'Escape') {
+        if (isFullscreen) {
+          e.preventDefault();
+          setIsFullscreen(false);
+        } else if (showShortcuts) {
+          e.preventDefault();
+          setShowShortcuts(false);
+        }
+        return;
+      }
+
+      // Excel-style precedent jump (Ctrl+[ or Enter)
+      if ((e.ctrlKey || e.metaKey) && key === '[') {
+        e.preventDefault();
+        handleCyclePrecedent();
+        return;
+      }
+
+      // Navigate back in reference history (Alt+ArrowLeft or Backspace)
+      if ((e.altKey && key === 'ArrowLeft') || key === 'Backspace') {
+        if (navHistory.length > 0) {
+          e.preventDefault();
+          handleJumpBack();
+        }
+        return;
+      }
+
+      // Ignore remaining combos with Ctrl/Meta/Alt
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      // Feature toggles
+      if (key === 'f' || key === 'F') {
+        e.preventDefault();
+        setIsFullscreen((v) => !v);
+        return;
+      }
+      if (key === 'h' || key === 'H') {
+        e.preventDefault();
+        setHighlighterOn((v) => !v);
+        return;
+      }
+      if (key === 'v' || key === 'V') {
+        e.preventDefault();
+        setVerifyMode((v) => !v);
+        return;
+      }
+      if (key === '?') {
+        e.preventDefault();
+        setShowShortcuts((v) => !v);
+        return;
+      }
+
+      // Direct sheet switching (1-6)
+      if (/^[1-9]$/.test(key)) {
+        const idx = Number(key) - 1;
+        if (idx >= 0 && idx < preview.sheets.length) {
+          e.preventDefault();
+          handleTabClick(preview.sheets[idx], true);
+        }
+        return;
+      }
+
+      // Cycle sheet tabs ([ / ])
+      if (key === '[' || key === ']') {
+        const curIdx = preview.sheets.indexOf(activeSheet);
+        if (curIdx >= 0) {
+          e.preventDefault();
+          const delta = key === ']' ? 1 : -1;
+          const nextIdx =
+            (curIdx + delta + preview.sheets.length) % preview.sheets.length;
+          handleTabClick(preview.sheets[nextIdx], true);
+        }
+        return;
+      }
+
+      // Step through formula cells (n / p)
+      if (key === 'n' || key === 'N') {
+        e.preventDefault();
+        handleStepFormula(1);
+        return;
+      }
+      if (key === 'p' || key === 'P') {
+        e.preventDefault();
+        handleStepFormula(-1);
+        return;
+      }
+
+      // Enter jumps to precedent
+      if (key === 'Enter' && tag !== 'BUTTON' && tag !== 'A') {
+        if (selectedCell?.refs?.length) {
+          e.preventDefault();
+          handleCyclePrecedent();
+        }
+        return;
+      }
+
+      // Arrow keys move active cell
+      if (
+        key === 'ArrowUp' ||
+        key === 'ArrowDown' ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight'
+      ) {
+        const pos = parseCoord(selectedCoord) ?? { col: 1, row: 1 };
+        let nextCol = pos.col;
+        let nextRow = pos.row;
+        if (key === 'ArrowUp') nextRow = Math.max(1, pos.row - 1);
+        if (key === 'ArrowDown') nextRow = Math.min(sheetData.max_row, pos.row + 1);
+        if (key === 'ArrowLeft') nextCol = Math.max(1, pos.col - 1);
+        if (key === 'ArrowRight') nextCol = Math.min(sheetData.max_col, pos.col + 1);
+        const nextCoord = `${colIndexToLetter(nextCol)}${nextRow}`;
+        if (nextCoord !== selectedCoord) {
+          e.preventDefault();
+          setSelectedCoord(nextCoord);
+          setRefCycleIdx(0);
+          scrollToCoord(nextCoord);
+        }
+      }
+    },
+    [
+      sheetData,
+      preview,
+      isFullscreen,
+      showShortcuts,
+      navHistory.length,
+      activeSheet,
+      selectedCoord,
+      selectedCell,
+      handleCyclePrecedent,
+      handleJumpBack,
+      handleTabClick,
+      handleStepFormula,
+      scrollToCoord,
+    ]
+  );
 
   if (loading) {
     return (
@@ -124,39 +419,178 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
     );
   }
 
+  const lastHistory =
+    navHistory.length > 0 ? navHistory[navHistory.length - 1] : null;
+
   return (
-    <section className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FFFFFF]">
-      {/* Section Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAEAEA] px-6 py-4">
-        <div className="flex items-center gap-2.5">
-          <Table2 className="h-4 w-4 text-[#787774]" strokeWidth={1.75} />
+    <section
+      ref={containerRef}
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      aria-label="Live Workbook Grid Preview"
+      className={`flex flex-col overflow-hidden bg-[#FFFFFF] outline-none ${
+        isFullscreen
+          ? 'fixed inset-0 z-50 h-[100dvh] w-screen rounded-none border-0'
+          : 'rounded-xl border border-[#EAEAEA] focus-visible:ring-2 focus-visible:ring-[#1F6C9F]/30'
+      }`}
+    >
+      {/* Section Header & Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#EAEAEA] px-4 py-3 sm:px-6 sm:py-3.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Table2 className="h-4 w-4 shrink-0 text-[#787774]" strokeWidth={1.75} />
           <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[#111111]">
             Live Workbook Grid Preview
           </h2>
-          <span className="rounded bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-medium text-[#787774] border border-[#EAEAEA]">
+          <span className="hidden rounded border border-[#EAEAEA] bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-medium text-[#787774] sm:inline-block">
             {preview.workbook_filename}
           </span>
         </div>
-        <span className="text-[11px] text-[#787774]">
-          Click any formula cell to trace same-sheet &amp; cross-sheet precedents
-        </span>
+
+        {/* Interactive Toolbar */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setHighlighterOn((v) => !v)}
+            title="Toggle crosshair & precedent highlighter (H)"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+              highlighterOn
+                ? 'border-[#D4B44C] bg-[#FBF3DB] text-[#956400]'
+                : 'border-[#EAEAEA] bg-[#FFFFFF] text-[#787774] hover:text-[#111111]'
+            }`}
+          >
+            <Crosshair className="h-3.5 w-3.5" strokeWidth={1.85} />
+            <span className="hidden sm:inline">Highlight</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setVerifyMode((v) => !v)}
+            title="Toggle formula verification overlay (V)"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+              verifyMode
+                ? 'border-[#346538]/40 bg-[#EDF3EC] text-[#346538]'
+                : 'border-[#EAEAEA] bg-[#FFFFFF] text-[#787774] hover:text-[#111111]'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.85} />
+            <span className="hidden sm:inline">Verify</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowShortcuts((v) => !v)}
+            title="Show keyboard controls (?)"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+              showShortcuts
+                ? 'border-[#111111] bg-[#111111] text-[#FFFFFF]'
+                : 'border-[#EAEAEA] bg-[#FFFFFF] text-[#787774] hover:text-[#111111]'
+            }`}
+          >
+            <Keyboard className="h-3.5 w-3.5" strokeWidth={1.85} />
+            <span className="hidden md:inline">Keys</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            title={isFullscreen ? 'Exit full screen (Esc / F)' : 'Full screen (F)'}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#111111] px-2.5 py-1.5 text-[11px] font-medium text-[#FFFFFF] transition-all hover:bg-[#333333] active:scale-[0.98]"
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" strokeWidth={1.85} />
+                <span>Exit</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.85} />
+                <span className="hidden sm:inline">Full Screen</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
+      {/* Collapsible Keyboard Shortcuts Strip */}
+      {showShortcuts && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[#EAEAEA] bg-[#F7F6F3] px-4 py-2 text-[11px] text-[#787774] sm:px-6">
+          <span className="inline-flex items-center gap-1.5">
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              ↑ ↓ ← →
+            </kbd>
+            Move cell
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              Enter
+            </kbd>
+            /
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              Ctrl+[
+            </kbd>
+            Jump to precedent
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              Backspace
+            </kbd>
+            Back
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              [ / ]
+            </kbd>
+            or
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              1–6
+            </kbd>
+            Switch tab
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              N / P
+            </kbd>
+            Next/Prev formula
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              H
+            </kbd>
+            Highlight
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              V
+            </kbd>
+            Verify
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <kbd className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-medium text-[#111111]">
+              F / Esc
+            </kbd>
+            Full screen
+          </span>
+        </div>
+      )}
+
       {/* Sheet Tabs */}
-      <div className="flex overflow-x-auto border-b border-[#EAEAEA] bg-[#FBFBFA] px-4">
-        {preview.sheets.map((sname) => {
+      <div className="flex overflow-x-auto border-b border-[#EAEAEA] bg-[#FBFBFA] px-2 sm:px-4">
+        {preview.sheets.map((sname, idx) => {
           const active = sname === activeSheet;
           return (
             <button
               key={sname}
               type="button"
-              onClick={() => handleTabClick(sname)}
-              className={`relative whitespace-nowrap px-4 py-2.5 text-[12px] transition-colors ${
+              onClick={() => handleTabClick(sname, false)}
+              className={`relative whitespace-nowrap px-3 py-2.5 text-[12px] transition-colors sm:px-4 ${
                 active
                   ? 'font-semibold text-[#111111]'
                   : 'font-medium text-[#787774] hover:text-[#111111]'
               }`}
             >
+              <span className="mr-1 hidden text-[10px] text-[#9B9A97] sm:inline">
+                {idx + 1}
+              </span>
               {sname}
               {active && (
                 <span className="absolute bottom-0 left-3 right-3 h-[2px] bg-[#111111]" />
@@ -167,17 +601,31 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
       </div>
 
       {/* Formula Bar */}
-      <div className="border-b border-[#EAEAEA] bg-[#FFFFFF] px-5 py-3">
+      <div className="border-b border-[#EAEAEA] bg-[#FFFFFF] px-3 py-2.5 sm:px-5 sm:py-3">
         <div className="flex flex-col gap-2 md:flex-row md:items-center">
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {lastHistory && (
+              <button
+                type="button"
+                onClick={handleJumpBack}
+                title="Back to previous reference (Backspace / Alt+←)"
+                className="inline-flex items-center gap-1 rounded border border-[#EAEAEA] bg-[#FFFFFF] px-2 py-1 text-[11px] font-medium text-[#2F3437] transition-colors hover:bg-[#F7F6F3]"
+              >
+                <ArrowLeft className="h-3 w-3" strokeWidth={2} />
+                <span className="max-w-[110px] truncate tabular-nums">
+                  {lastHistory.coord}
+                </span>
+              </button>
+            )}
             <span className="rounded border border-[#EAEAEA] bg-[#F7F6F3] px-2.5 py-1 text-[12px] font-semibold text-[#111111] tabular-nums">
               {activeSheet}!{selectedCoord}
             </span>
             <FunctionSquare
-              className="h-4 w-4 text-[#9B9A97]"
+              className="h-4 w-4 shrink-0 text-[#9B9A97]"
               strokeWidth={1.75}
             />
           </div>
+
           <div className="min-w-0 flex-1 overflow-x-auto rounded border border-[#EAEAEA] bg-[#FBFBFA] px-3 py-1.5 text-[12px] text-[#2F3437]">
             {selectedCell?.f ? (
               <span className="whitespace-nowrap font-medium">
@@ -195,6 +643,55 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
             )}
           </div>
         </div>
+
+        {/* Formula Verification Bar */}
+        {verifyMode && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#EAEAEA] bg-[#FBFBFA] px-3 py-1.5 text-[11px] tabular-nums">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[#2F3437]">
+                Formulas:{' '}
+                <strong className="text-[#111111]">
+                  {sheetVerificationStats.formulas}
+                </strong>
+              </span>
+              <span className="text-[#346538]">
+                Cross-sheet links:{' '}
+                <strong>{sheetVerificationStats.crossLinks}</strong>
+              </span>
+              <span className="text-[#1F6C9F]">
+                Numeric inputs:{' '}
+                <strong>{sheetVerificationStats.inputs}</strong>
+              </span>
+              <span
+                className={
+                  sheetVerificationStats.errors > 0
+                    ? 'font-semibold text-[#9F2F2D]'
+                    : 'text-[#346538]'
+                }
+              >
+                Errors: <strong>{sheetVerificationStats.errors}</strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => handleStepFormula(-1)}
+                className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-2 py-0.5 font-medium text-[#2F3437] hover:bg-[#F7F6F3]"
+                title="Previous formula cell (P)"
+              >
+                Prev (P)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStepFormula(1)}
+                className="rounded border border-[#EAEAEA] bg-[#FFFFFF] px-2 py-0.5 font-medium text-[#2F3437] hover:bg-[#F7F6F3]"
+                title="Next formula cell (N)"
+              >
+                Next (N)
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Clickable Precedent Chips */}
         {selectedCell?.refs && selectedCell.refs.length > 0 && (
@@ -228,21 +725,32 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
       </div>
 
       {/* Scrollable Spreadsheet Grid */}
-      <div ref={scrollRef} className="max-h-[520px] overflow-auto bg-[#FFFFFF]">
+      <div
+        ref={scrollRef}
+        className={`overflow-auto bg-[#FFFFFF] ${
+          isFullscreen ? 'min-h-0 flex-1' : 'max-h-[480px] sm:max-h-[540px]'
+        }`}
+      >
         <table className="border-collapse text-[12px] tabular-nums">
           <thead>
             <tr>
-              <th className="sticky left-0 top-0 z-30 h-8 w-11 min-w-[44px] border-b border-r border-[#EAEAEA] bg-[#F7F6F3] text-center text-[11px] font-medium text-[#9B9A97]">
+              <th className="sticky left-0 top-0 z-30 h-8 w-10 min-w-[40px] border-b border-r border-[#EAEAEA] bg-[#F7F6F3] text-center text-[11px] font-medium text-[#9B9A97] sm:w-11 sm:min-w-[44px]">
                 #
               </th>
-              {columns.map((col) => {
+              {columns.map((col, cIdx) => {
                 const rawW = sheetData.col_widths[col] ?? 12;
-                const pxW = Math.min(Math.max(Math.round(rawW * 7.6), 80), 290);
+                const pxW = Math.min(Math.max(Math.round(rawW * 7.6), 78), 290);
+                const isColActive =
+                  highlighterOn && selectedPos?.col === cIdx + 1;
                 return (
                   <th
                     key={col}
                     style={{ minWidth: pxW, width: pxW }}
-                    className="sticky top-0 z-20 h-8 border-b border-r border-[#EAEAEA] bg-[#F7F6F3] px-2.5 text-center text-[11px] font-medium text-[#787774]"
+                    className={`sticky top-0 z-20 h-8 border-b border-r border-[#EAEAEA] px-2.5 text-center text-[11px] font-medium transition-colors ${
+                      isColActive
+                        ? 'bg-[#E1F3FE] text-[#1F6C9F]'
+                        : 'bg-[#F7F6F3] text-[#787774]'
+                    }`}
                   >
                     {col}
                   </th>
@@ -251,91 +759,122 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r} className="hover:bg-[#FBFBFA]">
-                <th className="sticky left-0 z-10 h-7 border-b border-r border-[#EAEAEA] bg-[#F7F6F3] px-2 text-center text-[11px] font-normal text-[#9B9A97]">
-                  {r}
-                </th>
-                {columns.map((col) => {
-                  const coord = `${col}${r}`;
-                  const cell = sheetData.cells[coord];
-                  const isSelected = coord === selectedCoord;
-                  const isPrecedent = precedentHighlights.has(coord);
-                  const display = formatCellDisplay(cell);
-                  const numeric = cell ? isNumericFmt(cell.fmt) : false;
-                  const isPass = display === 'PASS';
-                  const isFail = display === 'FAIL';
-                  const hasFormula = Boolean(cell?.f);
-                  const isCrossLink =
-                    hasFormula &&
-                    Boolean(cell?.refs?.some((ref) => ref.includes('!')));
+            {rows.map((r) => {
+              const isRowActive = highlighterOn && selectedPos?.row === r;
+              return (
+                <tr key={r}>
+                  <th
+                    className={`sticky left-0 z-10 h-8 border-b border-r border-[#EAEAEA] px-1.5 text-center text-[11px] font-normal transition-colors sm:h-7 sm:px-2 ${
+                      isRowActive
+                        ? 'bg-[#E1F3FE] font-medium text-[#1F6C9F]'
+                        : 'bg-[#F7F6F3] text-[#9B9A97]'
+                    }`}
+                  >
+                    {r}
+                  </th>
+                  {columns.map((col, cIdx) => {
+                    const coord = `${col}${r}`;
+                    const cell = sheetData.cells[coord];
+                    const isSelected = coord === selectedCoord;
+                    const isPrecedent =
+                      highlighterOn && precedentHighlights.has(coord);
+                    const isCrosshair =
+                      highlighterOn &&
+                      !isSelected &&
+                      !isPrecedent &&
+                      (selectedPos?.row === r || selectedPos?.col === cIdx + 1);
+                    const display = formatCellDisplay(cell);
+                    const numeric = cell ? isNumericFmt(cell.fmt) : false;
+                    const isPass = display === 'PASS';
+                    const isFail = display === 'FAIL' || isErrorValue(cell?.v);
+                    const hasFormula = Boolean(cell?.f);
+                    const isCrossLink =
+                      hasFormula &&
+                      Boolean(cell?.refs?.some((ref) => ref.includes('!')));
 
-                  let cellClasses =
-                    'h-7 cursor-pointer whitespace-nowrap border-b border-r border-[#F0EFEA] px-2.5 py-0.5 text-[12px] transition-colors ';
-                  if (isSelected) {
-                    cellClasses +=
-                      'outline outline-2 -outline-offset-2 outline-[#1F6C9F] bg-[#E1F3FE]/60 ';
-                  } else if (isPrecedent) {
-                    cellClasses +=
-                      'outline outline-1 -outline-offset-1 outline-[#D4B44C] bg-[#FBF3DB] ';
-                  }
+                    let cellClasses =
+                      'h-8 cursor-pointer whitespace-nowrap border-b border-r border-[#F0EFEA] px-2.5 py-0.5 text-[12px] transition-colors sm:h-7 ';
 
-                  if (isPass) {
-                    cellClasses +=
-                      'bg-[#EDF3EC]/70 text-[#346538] font-semibold text-center ';
-                  } else if (isFail) {
-                    cellClasses +=
-                      'bg-[#FDEBEC]/80 text-[#9F2F2D] font-semibold text-center ';
-                  } else if (isCrossLink) {
-                    cellClasses += 'text-[#346538] font-medium ';
-                  } else if (numeric && !hasFormula) {
-                    cellClasses += 'text-[#1F6C9F] ';
-                  } else {
-                    cellClasses += 'text-[#2F3437] ';
-                  }
+                    if (isSelected) {
+                      cellClasses +=
+                        'outline outline-2 -outline-offset-2 outline-[#1F6C9F] bg-[#E1F3FE]/70 ';
+                    } else if (isPrecedent) {
+                      cellClasses +=
+                        'outline outline-1 -outline-offset-1 outline-[#D4B44C] bg-[#FBF3DB] ';
+                    } else if (verifyMode) {
+                      if (isFail) {
+                        cellClasses += 'bg-[#FDEBEC] ';
+                      } else if (isCrossLink) {
+                        cellClasses += 'bg-[#EDF3EC]/70 ';
+                      } else if (numeric && !hasFormula) {
+                        cellClasses += 'bg-[#E1F3FE]/45 ';
+                      } else if (hasFormula) {
+                        cellClasses += 'bg-[#F7F6F3]/90 ';
+                      }
+                    } else if (isCrosshair) {
+                      cellClasses += 'bg-[#F7F6F3]/75 ';
+                    }
 
-                  cellClasses +=
-                    numeric && !isPass && !isFail ? 'text-right' : 'text-left';
+                    if (isPass) {
+                      cellClasses +=
+                        'bg-[#EDF3EC]/75 text-[#346538] font-semibold text-center ';
+                    } else if (isFail) {
+                      cellClasses +=
+                        'bg-[#FDEBEC]/85 text-[#9F2F2D] font-semibold text-center ';
+                    } else if (isCrossLink) {
+                      cellClasses += 'text-[#346538] font-medium ';
+                    } else if (numeric && !hasFormula) {
+                      cellClasses += 'text-[#1F6C9F] ';
+                    } else {
+                      cellClasses += 'text-[#2F3437] ';
+                    }
 
-                  return (
-                    <td
-                      key={coord}
-                      data-coord={coord}
-                      onClick={() => setSelectedCoord(coord)}
-                      className={cellClasses}
-                      title={cell?.f ? `${coord}: ${cell.f}` : display}
-                    >
-                      <span className="inline-block max-w-[268px] truncate align-middle">
-                        {display}
-                      </span>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
+                    cellClasses +=
+                      numeric && !isPass && !isFail ? 'text-right' : 'text-left';
+
+                    return (
+                      <td
+                        key={coord}
+                        data-coord={coord}
+                        onClick={() => {
+                          setSelectedCoord(coord);
+                          setRefCycleIdx(0);
+                        }}
+                        className={cellClasses}
+                        title={cell?.f ? `${coord}: ${cell.f}` : display}
+                      >
+                        <span className="inline-block max-w-[268px] truncate align-middle">
+                          {display}
+                        </span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
       {/* Subtle Legend */}
-      <div className="flex flex-wrap items-center gap-5 border-t border-[#EAEAEA] bg-[#FBFBFA] px-6 py-2.5 text-[11px] text-[#787774]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#EAEAEA] bg-[#FBFBFA] px-4 py-2 text-[11px] text-[#787774] sm:px-6 sm:py-2.5">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[#E1F3FE] border border-[#1F6C9F]/30" />
+          <span className="h-2.5 w-2.5 rounded-sm border border-[#1F6C9F]/30 bg-[#E1F3FE]" />
           Static Input
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[#FFFFFF] border border-[#D8D6D0]" />
-          Same-Sheet Formula / Label
+          <span className="h-2.5 w-2.5 rounded-sm border border-[#D8D6D0] bg-[#FFFFFF]" />
+          Formula / Label
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[#EDF3EC] border border-[#346538]/30" />
+          <span className="h-2.5 w-2.5 rounded-sm border border-[#346538]/30 bg-[#EDF3EC]" />
           Cross-Sheet Link
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[#FBF3DB] border border-[#956400]/30" />
-          Same-Sheet Precedent
+          <span className="h-2.5 w-2.5 rounded-sm border border-[#956400]/30 bg-[#FBF3DB]" />
+          Precedent
         </span>
-        <span className="ml-auto text-[#9B9A97] tabular-nums">
+        <span className="ml-auto hidden text-[#9B9A97] tabular-nums sm:inline">
           Cached {preview.generated_at_utc}
         </span>
       </div>
