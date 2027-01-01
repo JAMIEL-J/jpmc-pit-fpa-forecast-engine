@@ -75,21 +75,21 @@ def export_all(
         peers: list[dict[str, object]] = []
         stds_seen: set[str] = set()
         for eid, std, latest_p, latest_f in entity_meta:
-            stds_seen.add(std)
             spec = get_regime_spec(std)
+            stds_seen.add(spec.accounting_std)
             rev, nie, comp, pcl = fy25_ratios.get(eid, (None, None, None, None))
             peers.append(
                 {
                     "entity_id": eid,
                     "accounting_std": spec.accounting_std,
                     "credit_standard": spec.credit_framework,
-                    "ingestion_mode": "SEC_EDGAR_AUTO" if std == "US_GAAP" else "IR_MANUAL_CSV",
+                    "ingestion_mode": "SEC_EDGAR_AUTO" if spec.accounting_std == "US_GAAP" else "IR_DATA_PACK",
                     "latest_period_end": str(latest_p),
                     "latest_filing_date": str(latest_f),
                     "fy25_net_rev_m": round(float(rev), 1) if rev is not None else None,
-                    "efficiency_ratio": round(float(nie / rev), 4) if rev else None,
-                    "comp_ratio": round(float(comp / rev), 4) if rev else None,
-                    "credit_cost_ratio": round(float(pcl / rev), 4) if rev else None,
+                    "efficiency_ratio": round(float(nie / rev), 4) if (rev and nie is not None) else None,
+                    "comp_ratio": round(float(comp / rev), 4) if (rev and comp is not None) else None,
+                    "credit_cost_ratio": round(float(pcl / rev), 4) if (rev and pcl is not None) else None,
                     "unscreened_periods": UNSCREENED_PERIODS.get(eid, ["ALL"]),
                 }
             )

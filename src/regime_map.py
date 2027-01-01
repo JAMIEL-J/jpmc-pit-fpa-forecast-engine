@@ -34,6 +34,8 @@ REGIME_SPECS: dict[str, RegimeSpec] = {
 def get_regime_spec(accounting_std: str) -> RegimeSpec:
     """Return normalized metadata for US_GAAP or IFRS."""
     key = accounting_std.strip().upper()
+    if key == "IFRS_9":
+        key = "IFRS"
     if key not in REGIME_SPECS:
         raise KeyError(f"Unsupported accounting_std: {accounting_std!r}")
     return REGIME_SPECS[key]
