@@ -38,6 +38,7 @@ jobs:
               "web/public/data/backtest_leaderboard.json",
               "web/public/data/variance_bridges.json",
               "web/public/data/significant_items.json",
+              "web/public/data/bank_compare.json",
           ]
           def strip_ts(obj):
               if isinstance(obj, dict):

@@ -32,17 +32,22 @@ def test_balance_sheet_identity_and_assets_positive(entity_id: str) -> None:
         assert stype == expected_st, f"[{entity_id}] {p_end} {mid} wrong statement_type={stype}"
         by_p.setdefault(str(p_end), {})[mid] = None if val is None else float(val)
 
+    required_bs = ("TOTAL_ASSETS", "TOTAL_LIABILITIES", "TOTAL_EQUITY", "TOTAL_LOANS", "TOTAL_DEPOSITS")
+    assert len(by_p) == 19, f"[{entity_id}] expected 19 quarters, got {len(by_p)}"
+    for mid in required_bs:
+        non_null = sum(1 for m in by_p.values() if m.get(mid) is not None)
+        assert non_null == 19, f"[{entity_id}] {mid} expected 19 non-null quarters, got {non_null}"
+
     for p_end, m in sorted(by_p.items()):
         a = m.get("TOTAL_ASSETS")
         l = m.get("TOTAL_LIABILITIES")
         e = m.get("TOTAL_EQUITY")
-        if a is not None:
-            assert a > 0, f"[{entity_id}] {p_end} non-positive TOTAL_ASSETS={a}"
-        if a is not None and l is not None and e is not None:
-            diff = abs(a - (l + e))
-            assert diff <= BS_TOL_M, (
-                f"[{entity_id}] {p_end} A={a:,.2f} vs L+E={l + e:,.2f} (diff=${diff:.2f}M)"
-            )
+        assert a is not None and a > 0, f"[{entity_id}] {p_end} non-positive TOTAL_ASSETS={a}"
+        assert l is not None and e is not None
+        diff = abs(a - (l + e))
+        assert diff <= BS_TOL_M, (
+            f"[{entity_id}] {p_end} A={a:,.2f} vs L+E={l + e:,.2f} (diff=${diff:.2f}M)"
+        )
         cet1 = m.get("CET1_RATIO")
         if cet1 is not None:
             assert 0.05 <= cet1 <= 0.30, (

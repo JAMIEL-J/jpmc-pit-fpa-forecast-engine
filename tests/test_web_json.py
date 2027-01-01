@@ -16,6 +16,7 @@ REQUIRED_FILES = (
     "backtest_leaderboard.json",
     "variance_bridges.json",
     "significant_items.json",
+    "bank_compare.json",
 )
 
 
@@ -43,11 +44,15 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
     bt_data = _load_strict(WEB_DATA_DIR / "backtest_leaderboard.json")
     vb_data = _load_strict(WEB_DATA_DIR / "variance_bridges.json")
     sig_data = _load_strict(WEB_DATA_DIR / "significant_items.json")
+    cmp_data = _load_strict(WEB_DATA_DIR / "bank_compare.json")
 
     assert {p["entity_id"] for p in peers_data["peers"]} >= REQUIRED_ENTITIES
     assert {r["entity_id"] for r in bt_data["records"]} >= REQUIRED_ENTITIES
     assert {r["entity_id"] for r in vb_data["annual"]} >= REQUIRED_ENTITIES
     assert {i["entity_id"] for i in sig_data["items"]} >= REQUIRED_ENTITIES
+    assert {b["entity_id"] for b in cmp_data["banks"]} >= REQUIRED_ENTITIES | {"HSBC", "STAN"}
+    for b in cmp_data["banks"]:
+        assert len(b["quarterly"]) == 19, f"{b['entity_id']} expected 19 quarters in bank_compare.json"
 
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         db_rev = dict(
