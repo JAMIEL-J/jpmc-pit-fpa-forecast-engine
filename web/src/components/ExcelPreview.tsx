@@ -94,20 +94,23 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
     setActiveSheet(targetSheet);
     setSelectedCoord(parsed.startCoord);
 
-    // Wait one tick so the target cell renders before scrolling it into view
     requestAnimationFrame(() => {
       const el = scrollRef.current?.querySelector(
         `[data-coord="${parsed.startCoord}"]`
       );
       if (el instanceof HTMLElement) {
-        el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+        el.scrollIntoView({
+          block: 'center',
+          inline: 'center',
+          behavior: 'smooth',
+        });
       }
     });
   }
 
   if (loading) {
     return (
-      <section className="border border-[#27272A] bg-[#111114] p-8 font-mono text-xs text-[#9CA3AF]">
+      <section className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] p-10 text-[13px] text-[#787774]">
         Loading workbook preview...
       </section>
     );
@@ -115,32 +118,32 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
 
   if (error || !preview || !sheetData) {
     return (
-      <section className="border border-[#27272A] bg-[#111114] p-8 font-mono text-xs text-rose-400">
+      <section className="rounded-xl border border-[#EAEAEA] bg-[#FDEBEC] p-10 text-[13px] text-[#9F2F2D]">
         {error ?? 'Preview JSON unavailable.'}
       </section>
     );
   }
 
   return (
-    <section className="border border-[#27272A] bg-[#111114]">
-      {/* Section Header & Sheet Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272A] px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <Table2 className="h-4 w-4 text-[#9CA3AF]" />
-          <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#E5E7EB]">
+    <section className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FFFFFF]">
+      {/* Section Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAEAEA] px-6 py-4">
+        <div className="flex items-center gap-2.5">
+          <Table2 className="h-4 w-4 text-[#787774]" strokeWidth={1.75} />
+          <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[#111111]">
             Live Workbook Grid Preview
           </h2>
-          <span className="font-mono text-[11px] text-[#9CA3AF]">
+          <span className="rounded bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-medium text-[#787774] border border-[#EAEAEA]">
             {preview.workbook_filename}
           </span>
         </div>
-        <span className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
-          Read-only cached values · Click any formula cell to trace precedents
+        <span className="text-[11px] text-[#787774]">
+          Click any formula cell to trace same-sheet &amp; cross-sheet precedents
         </span>
       </div>
 
       {/* Sheet Tabs */}
-      <div className="flex overflow-x-auto border-b border-[#27272A] bg-[#0A0A0B]">
+      <div className="flex overflow-x-auto border-b border-[#EAEAEA] bg-[#FBFBFA] px-4">
         {preview.sheets.map((sname) => {
           const active = sname === activeSheet;
           return (
@@ -148,45 +151,55 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
               key={sname}
               type="button"
               onClick={() => handleTabClick(sname)}
-              className={`whitespace-nowrap border-r border-[#27272A] px-3.5 py-2 font-mono text-[11px] transition-colors ${
+              className={`relative whitespace-nowrap px-4 py-2.5 text-[12px] transition-colors ${
                 active
-                  ? 'border-b-2 border-b-[#38BDF8] bg-[#111114] font-medium text-[#E5E7EB]'
-                  : 'text-[#9CA3AF] hover:bg-[#16161B] hover:text-[#E5E7EB]'
+                  ? 'font-semibold text-[#111111]'
+                  : 'font-medium text-[#787774] hover:text-[#111111]'
               }`}
             >
               {sname}
+              {active && (
+                <span className="absolute bottom-0 left-3 right-3 h-[2px] bg-[#111111]" />
+              )}
             </button>
           );
         })}
       </div>
 
       {/* Formula Bar */}
-      <div className="border-b border-[#27272A] bg-[#0D0D10] px-3 py-2">
+      <div className="border-b border-[#EAEAEA] bg-[#FFFFFF] px-5 py-3">
         <div className="flex flex-col gap-2 md:flex-row md:items-center">
           <div className="flex shrink-0 items-center gap-2">
-            <span className="border border-[#27272A] bg-[#16161B] px-2.5 py-1 font-mono text-[11px] font-medium text-[#38BDF8] tabular-nums">
+            <span className="rounded border border-[#EAEAEA] bg-[#F7F6F3] px-2.5 py-1 text-[12px] font-semibold text-[#111111] tabular-nums">
               {activeSheet}!{selectedCoord}
             </span>
-            <FunctionSquare className="h-3.5 w-3.5 text-[#9CA3AF]" />
+            <FunctionSquare
+              className="h-4 w-4 text-[#9B9A97]"
+              strokeWidth={1.75}
+            />
           </div>
-          <div className="min-w-0 flex-1 overflow-x-auto border border-[#27272A] bg-[#0A0A0B] px-2.5 py-1 font-mono text-[11px] text-[#E5E7EB]">
+          <div className="min-w-0 flex-1 overflow-x-auto rounded border border-[#EAEAEA] bg-[#FBFBFA] px-3 py-1.5 text-[12px] text-[#2F3437]">
             {selectedCell?.f ? (
-              <span className="whitespace-nowrap">{selectedCell.f}</span>
+              <span className="whitespace-nowrap font-medium">
+                {selectedCell.f}
+              </span>
             ) : selectedCell?.v !== undefined && selectedCell?.v !== null ? (
-              <span className="whitespace-nowrap text-[#9CA3AF]">
+              <span className="whitespace-nowrap text-[#787774]">
                 {String(selectedCell.v)}{' '}
-                <span className="text-[10px] text-[#6B7280]">(static input / label)</span>
+                <span className="text-[11px] text-[#9B9A97]">
+                  (static input / label)
+                </span>
               </span>
             ) : (
-              <span className="text-[#6B7280]">(empty cell)</span>
+              <span className="text-[#9B9A97]">(empty cell)</span>
             )}
           </div>
         </div>
 
         {/* Clickable Precedent Chips */}
         {selectedCell?.refs && selectedCell.refs.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[11px] font-medium text-[#787774]">
               Precedents ({selectedCell.refs.length}):
             </span>
             {selectedCell.refs.map((ref) => {
@@ -197,14 +210,16 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
                   key={ref}
                   type="button"
                   onClick={() => handleJumpToRef(ref)}
-                  className={`inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-80 ${
                     crossSheet
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                      : 'border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                      ? 'bg-[#EDF3EC] text-[#346538]'
+                      : 'bg-[#FBF3DB] text-[#956400]'
                   }`}
                 >
                   <span>{ref}</span>
-                  {crossSheet && <ArrowUpRight className="h-2.5 w-2.5" />}
+                  {crossSheet && (
+                    <ArrowUpRight className="h-3 w-3" strokeWidth={2} />
+                  )}
                 </button>
               );
             })}
@@ -213,21 +228,21 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
       </div>
 
       {/* Scrollable Spreadsheet Grid */}
-      <div ref={scrollRef} className="max-h-[520px] overflow-auto bg-[#0A0A0B]">
-        <table className="border-collapse font-mono text-[11px] tabular-nums">
+      <div ref={scrollRef} className="max-h-[520px] overflow-auto bg-[#FFFFFF]">
+        <table className="border-collapse text-[12px] tabular-nums">
           <thead>
             <tr>
-              <th className="sticky left-0 top-0 z-30 h-7 w-10 min-w-[40px] border-b border-r border-[#27272A] bg-[#16161B] text-center text-[10px] font-medium text-[#6B7280]">
+              <th className="sticky left-0 top-0 z-30 h-8 w-11 min-w-[44px] border-b border-r border-[#EAEAEA] bg-[#F7F6F3] text-center text-[11px] font-medium text-[#9B9A97]">
                 #
               </th>
               {columns.map((col) => {
                 const rawW = sheetData.col_widths[col] ?? 12;
-                const pxW = Math.min(Math.max(Math.round(rawW * 7.2), 76), 280);
+                const pxW = Math.min(Math.max(Math.round(rawW * 7.6), 80), 290);
                 return (
                   <th
                     key={col}
                     style={{ minWidth: pxW, width: pxW }}
-                    className="sticky top-0 z-20 h-7 border-b border-r border-[#27272A] bg-[#16161B] px-2 text-center text-[10px] font-medium text-[#9CA3AF]"
+                    className="sticky top-0 z-20 h-8 border-b border-r border-[#EAEAEA] bg-[#F7F6F3] px-2.5 text-center text-[11px] font-medium text-[#787774]"
                   >
                     {col}
                   </th>
@@ -237,8 +252,8 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r} className="hover:bg-[#141418]">
-                <th className="sticky left-0 z-10 h-6 border-b border-r border-[#27272A] bg-[#16161B] px-1.5 text-center text-[10px] font-normal text-[#6B7280]">
+              <tr key={r} className="hover:bg-[#FBFBFA]">
+                <th className="sticky left-0 z-10 h-7 border-b border-r border-[#EAEAEA] bg-[#F7F6F3] px-2 text-center text-[11px] font-normal text-[#9B9A97]">
                   {r}
                 </th>
                 {columns.map((col) => {
@@ -256,28 +271,31 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
                     Boolean(cell?.refs?.some((ref) => ref.includes('!')));
 
                   let cellClasses =
-                    'h-6 cursor-pointer whitespace-nowrap border-b border-r border-[#1F1F23] px-2 py-0.5 text-[11px] transition-colors ';
+                    'h-7 cursor-pointer whitespace-nowrap border-b border-r border-[#F0EFEA] px-2.5 py-0.5 text-[12px] transition-colors ';
                   if (isSelected) {
                     cellClasses +=
-                      'outline outline-2 -outline-offset-2 outline-[#38BDF8] bg-[#38BDF8]/15 ';
+                      'outline outline-2 -outline-offset-2 outline-[#1F6C9F] bg-[#E1F3FE]/60 ';
                   } else if (isPrecedent) {
                     cellClasses +=
-                      'outline outline-1 -outline-offset-1 outline-amber-400/80 bg-amber-500/15 ';
+                      'outline outline-1 -outline-offset-1 outline-[#D4B44C] bg-[#FBF3DB] ';
                   }
 
                   if (isPass) {
-                    cellClasses += 'text-emerald-400 font-semibold text-center ';
+                    cellClasses +=
+                      'bg-[#EDF3EC]/70 text-[#346538] font-semibold text-center ';
                   } else if (isFail) {
-                    cellClasses += 'text-rose-400 font-semibold text-center ';
+                    cellClasses +=
+                      'bg-[#FDEBEC]/80 text-[#9F2F2D] font-semibold text-center ';
                   } else if (isCrossLink) {
-                    cellClasses += 'text-emerald-300 ';
+                    cellClasses += 'text-[#346538] font-medium ';
                   } else if (numeric && !hasFormula) {
-                    cellClasses += 'text-sky-300 ';
+                    cellClasses += 'text-[#1F6C9F] ';
                   } else {
-                    cellClasses += 'text-[#E5E7EB] ';
+                    cellClasses += 'text-[#2F3437] ';
                   }
 
-                  cellClasses += numeric && !isPass && !isFail ? 'text-right' : 'text-left';
+                  cellClasses +=
+                    numeric && !isPass && !isFail ? 'text-right' : 'text-left';
 
                   return (
                     <td
@@ -287,7 +305,7 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
                       className={cellClasses}
                       title={cell?.f ? `${coord}: ${cell.f}` : display}
                     >
-                      <span className="inline-block max-w-[260px] truncate align-middle">
+                      <span className="inline-block max-w-[268px] truncate align-middle">
                         {display}
                       </span>
                     </td>
@@ -299,22 +317,26 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
         </table>
       </div>
 
-      {/* Color Legend Footer */}
-      <div className="flex flex-wrap items-center gap-4 border-t border-[#27272A] bg-[#0D0D10] px-4 py-2 font-mono text-[10px] text-[#9CA3AF]">
+      {/* Subtle Legend */}
+      <div className="flex flex-wrap items-center gap-5 border-t border-[#EAEAEA] bg-[#FBFBFA] px-6 py-2.5 text-[11px] text-[#787774]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 bg-sky-300" /> Static Input
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#E1F3FE] border border-[#1F6C9F]/30" />
+          Static Input
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 bg-[#E5E7EB]" /> Same-Sheet Formula / Label
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#FFFFFF] border border-[#D8D6D0]" />
+          Same-Sheet Formula / Label
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 bg-emerald-300" /> Cross-Sheet Link
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#EDF3EC] border border-[#346538]/30" />
+          Cross-Sheet Link
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 border border-amber-400 bg-amber-500/20" /> Same-Sheet Precedent
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#FBF3DB] border border-[#956400]/30" />
+          Same-Sheet Precedent
         </span>
-        <span className="ml-auto text-[#6B7280]">
-          Preview generated {preview.generated_at_utc}
+        <span className="ml-auto text-[#9B9A97] tabular-nums">
+          Cached {preview.generated_at_utc}
         </span>
       </div>
     </section>

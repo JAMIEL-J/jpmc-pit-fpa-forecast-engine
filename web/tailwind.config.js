@@ -4,20 +4,29 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        mono: ['"IBM Plex Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        sans: ['"Google Sans Flex"', 'system-ui', 'sans-serif'],
+        mono: ['"Google Sans Flex"', 'system-ui', 'sans-serif'],
       },
       colors: {
-        surface: {
-          0: '#0A0A0B',
-          1: '#111114',
-          2: '#16161B',
-        },
-        hairline: '#27272A',
+        canvas: '#F7F6F3',
+        surface: '#FFFFFF',
+        subtle: '#FBFBFA',
+        hairline: '#EAEAEA',
         ink: {
-          primary: '#E5E7EB',
-          muted: '#9CA3AF',
-          dim: '#6B7280',
+          strong: '#111111',
+          primary: '#2F3437',
+          muted: '#787774',
+          dim: '#9B9A97',
+        },
+        pastel: {
+          greenBg: '#EDF3EC',
+          greenText: '#346538',
+          redBg: '#FDEBEC',
+          redText: '#9F2F2D',
+          blueBg: '#E1F3FE',
+          blueText: '#1F6C9F',
+          yellowBg: '#FBF3DB',
+          yellowText: '#956400',
         },
       },
     },

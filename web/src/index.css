@@ -4,10 +4,25 @@
 
 @layer base {
   html,
+  body,
+  button,
+  input,
+  select,
+  textarea,
+  table,
+  th,
+  td,
+  code,
+  pre {
+    font-family: 'Google Sans Flex', system-ui, sans-serif;
+    font-optical-sizing: auto;
+  }
+
+  html,
   body {
-    background-color: #0a0a0b;
-    color: #e5e7eb;
-    font-family: 'Inter', system-ui, sans-serif;
+    background-color: #f7f6f3;
+    color: #2f3437;
+    line-height: 1.5;
   }
 
   .tabular-nums {
@@ -15,20 +30,36 @@
   }
 }
 
-/* Crisp dark scrollbars for spreadsheet grid and audit log */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-reveal {
+  animation: fadeInUp 500ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Minimal warm scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0a0a0b;
+  background: #f7f6f3;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: #d8d6d0;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: #b9b6ae;
 }

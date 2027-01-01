@@ -85,36 +85,36 @@ export default function App() {
     preview?.generated_at_utc ?? peers?.generated_at_utc ?? '—';
 
   return (
-    <div className="min-h-screen bg-[#0A0A0B] text-[#E5E7EB]">
-      {/* Header Bar */}
-      <header className="border-b border-[#27272A] bg-[#111114]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-5 py-3.5">
+    <div className="min-h-screen bg-[#F7F6F3] text-[#2F3437]">
+      {/* Minimal Editorial Header */}
+      <header className="sticky top-0 z-40 border-b border-[#EAEAEA] bg-[#FFFFFF]/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-4 px-6 py-4">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-sm font-semibold tracking-tight text-[#E5E7EB] sm:text-base">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-[#111111]">
                 G-SIB Point-in-Time FP&amp;A Preview Engine
               </h1>
-              <span className="border border-[#27272A] bg-[#0A0A0B] px-2 py-0.5 font-mono text-[10px] tracking-wider text-[#9CA3AF]">
+              <span className="rounded-full bg-[#F7F6F3] px-2.5 py-0.5 text-[11px] font-medium tracking-[0.03em] text-[#787774] border border-[#EAEAEA]">
                 US GAAP · CECL (ASC 326)
               </span>
             </div>
-            <p className="mt-0.5 font-mono text-[10px] text-[#9CA3AF] tabular-nums">
-              generated_at_utc: {generatedAt} · Zero client-side P&amp;L math
+            <p className="mt-0.5 text-[12px] text-[#787774] tabular-nums">
+              Generated {generatedAt} · Read-only workbook cache · Zero client-side P&amp;L math
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             {/* Bank Selector */}
-            <div className="flex border border-[#27272A] bg-[#0A0A0B] font-mono text-xs">
+            <div className="flex rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">
               {ENTITIES.map((eid) => (
                 <button
                   key={eid}
                   type="button"
                   onClick={() => setSelectedEntity(eid)}
-                  className={`border-r border-[#27272A] px-3.5 py-1.5 font-medium last:border-r-0 transition-colors ${
+                  className={`rounded-[5px] px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
                     selectedEntity === eid
-                      ? 'bg-[#38BDF8]/15 text-[#38BDF8]'
-                      : 'text-[#9CA3AF] hover:bg-[#16161B] hover:text-[#E5E7EB]'
+                      ? 'bg-[#FFFFFF] text-[#111111] border border-[#EAEAEA]'
+                      : 'text-[#787774] hover:text-[#111111] border border-transparent'
                   }`}
                 >
                   {eid}
@@ -127,9 +127,9 @@ export default function App() {
               href={xlsxUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 border border-[#27272A] bg-[#16161B] px-3 py-1.5 font-mono text-xs font-medium text-[#E5E7EB] transition-colors hover:border-[#38BDF8] hover:text-[#38BDF8]"
+              className="inline-flex items-center gap-2 rounded-md bg-[#111111] px-3.5 py-2 text-[12px] font-medium text-[#FFFFFF] transition-all hover:bg-[#333333] active:scale-[0.98]"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5" strokeWidth={2} />
               Download .xlsx
             </a>
           </div>
@@ -137,32 +137,38 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-[1440px] space-y-5 px-5 py-5">
-        <ExcelPreview
-          preview={preview}
-          loading={previewLoading}
-          error={previewError}
-        />
+      <main className="mx-auto max-w-[1360px] space-y-8 px-6 py-8">
+        <div className="animate-reveal">
+          <ExcelPreview
+            preview={preview}
+            loading={previewLoading}
+            error={previewError}
+          />
+        </div>
 
-        <PeerComparison
-          data={peers}
-          selectedEntity={selectedEntity}
-          onSelectEntity={setSelectedEntity}
-        />
+        <div className="animate-reveal" style={{ animationDelay: '60ms' }}>
+          <PeerComparison
+            data={peers}
+            selectedEntity={selectedEntity}
+            onSelectEntity={setSelectedEntity}
+          />
+        </div>
 
-        <BacktestSection
-          leaderboard={leaderboard}
-          bridges={bridges}
-          sigItems={sigItems}
-          selectedEntity={selectedEntity}
-        />
+        <div className="animate-reveal" style={{ animationDelay: '120ms' }}>
+          <BacktestSection
+            leaderboard={leaderboard}
+            bridges={bridges}
+            sigItems={sigItems}
+            selectedEntity={selectedEntity}
+          />
+        </div>
       </main>
 
-      {/* Governance Footer */}
-      <footer className="mt-6 border-t border-[#27272A] bg-[#111114]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-5 py-4 text-[11px] text-[#9CA3AF]">
-          <p>
-            <span className="font-mono font-semibold text-[#E5E7EB]">
+      {/* Minimal Governance Footer */}
+      <footer className="mt-10 border-t border-[#EAEAEA] bg-[#FFFFFF]">
+        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-6 py-6 text-[12px] text-[#787774]">
+          <p className="max-w-4xl leading-relaxed">
+            <span className="font-semibold text-[#111111]">
               SR 26-2 Governance Note:
             </span>{' '}
             Conceptual portfolio case study demonstrating point-in-time EDGAR
@@ -170,7 +176,7 @@ export default function App() {
             variance decomposition. Not an institutionally validated model and
             not investment advice.
           </p>
-          <span className="font-mono text-[10px] text-[#6B7280]">
+          <span className="text-[11px] font-medium tracking-[0.06em] text-[#9B9A97]">
             JPM · GS · MS
           </span>
         </div>
