@@ -395,11 +395,13 @@ def ingest_us_balance_sheets(db_path: Path | str = DB_PATH) -> None:
         }
         known_filings: dict[str, tuple[str, str]] = {}
         for p_end in missing_core:
-            a_row = by_mid_period.get(("TOTAL_ASSETS", p_end))
-            if a_row:
-                m_accn = re.search(r"/(\d{10}-\d{2}-\d{6})-index\.htm", str(a_row["source_url"]))
-                if m_accn:
-                    known_filings[p_end] = (str(a_row["filing_date"]), m_accn.group(1))
+            # Pick the EARLIEST filing reporting p_end (that quarter's own 10-Q/10-K),
+            # never a comparative filing from the following year (fixes C10).
+            af = a_all.get(p_end, {})
+            if af:
+                earliest_f = min(af)
+                _val_m, accn = af[earliest_f]
+                known_filings[p_end] = (earliest_f, accn)
         fb_rows = _fetch_missing_via_xbrl(eid, cik, missing_core, headers, known_filings) if missing_core else []
         for r in fb_rows:
             key = (str(r["metric_id"]), str(r["period_end"]))

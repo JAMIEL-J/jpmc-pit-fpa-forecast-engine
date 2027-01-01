@@ -53,3 +53,19 @@ def test_balance_sheet_identity_and_assets_positive(entity_id: str) -> None:
             assert 0.05 <= cet1 <= 0.30, (
                 f"[{entity_id}] {p_end} CET1_RATIO out of [0.05, 0.30]: {cet1}"
             )
+
+
+def test_r_htm_rows_not_comparative_lookahead() -> None:
+    """Every R_HTM:% balance-sheet row must come from that quarter's own filing (lag <= 90 days)."""
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        bad = con.execute(
+            """
+            SELECT entity_id, metric_id, period_end, filing_date,
+                   DATEDIFF('day', period_end, filing_date) AS lag_days, value, source_tag
+            FROM raw_balance_sheet_items
+            WHERE source_tag LIKE 'R_HTM:%'
+              AND DATEDIFF('day', period_end, filing_date) > 90
+            ORDER BY entity_id, period_end, metric_id;
+            """
+        ).fetchall()
+    assert not bad, f"Comparative look-ahead detected in R_HTM rows: {bad}"
