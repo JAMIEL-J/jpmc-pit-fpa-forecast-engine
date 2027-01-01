@@ -1,103 +1,59 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { EntityId, PeersSummary } from '../types';
 import { formatPctFromRatio, formatUsdM } from '../utils/format';
 
 interface PeerComparisonProps {
   data: PeersSummary | null;
+  region: 'US' | 'UK';
   selectedEntity: EntityId;
+  selectedUkEntity: 'HSBC' | 'STAN';
   onSelectEntity: (entity: EntityId) => void;
+  onSelectUkEntity: (entity: 'HSBC' | 'STAN') => void;
 }
-
-type RegionTab = 'US' | 'UK';
 
 export function PeerComparison({
   data,
+  region,
   selectedEntity,
+  selectedUkEntity,
   onSelectEntity,
+  onSelectUkEntity,
 }: PeerComparisonProps) {
-  const [region, setRegion] = useState<RegionTab>('US');
+  const isUk = region === 'UK';
 
-  const usPeers = useMemo(
-    () => (data?.peers ?? []).filter((p) => p.accounting_std === 'US_GAAP'),
-    [data]
-  );
-  const ukPeers = useMemo(
-    () => (data?.peers ?? []).filter((p) => p.accounting_std !== 'US_GAAP'),
-    [data]
+  const visiblePeers = useMemo(
+    () =>
+      (data?.peers ?? []).filter((p) =>
+        isUk ? p.accounting_std !== 'US_GAAP' : p.accounting_std === 'US_GAAP'
+      ),
+    [data, isUk]
   );
 
   if (!data) return null;
 
-  const isUk = region === 'UK';
-  const visiblePeers = isUk ? ukPeers : usPeers;
-
   return (
     <section className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FFFFFF]">
-      {/* Header with US / UK Slicer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAEAEA] px-5 py-3.5 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAEAEA] px-5 py-3.5 sm:px-6">
         <div className="flex flex-wrap items-center gap-2.5">
           <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-[#111111]">
-            Peer Comparison Matrix (FY25 Actuals)
+            {isUk
+              ? 'UK Banks Peer Comparison (FY25 Actuals)'
+              : 'US Banks Peer Comparison (FY25 Actuals)'}
           </h2>
           {isUk ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#E1F3FE] px-2.5 py-0.5 text-[10px] font-semibold text-[#1F6C9F]">
-              IFRS 9 · IR Data Packs
+            <span className="inline-flex items-center rounded-full bg-[#E1F3FE] px-2.5 py-0.5 text-[10px] font-semibold text-[#1F6C9F]">
+              IFRS 9 · {visiblePeers.length} banks
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 rounded-full bg-[#EDF3EC] px-2.5 py-0.5 text-[10px] font-semibold text-[#346538]">
               <CheckCircle2 className="h-3 w-3" strokeWidth={2} />
-              US GAAP · CECL ({usPeers.length})
+              US GAAP · CECL ({visiblePeers.length})
             </span>
           )}
         </div>
-
-        <div className="flex items-center gap-3">
-          {/* US / UK Slicer */}
-          <div className="flex rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">
-            <button
-              type="button"
-              onClick={() => setRegion('US')}
-              className={`rounded-[5px] px-3 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                region === 'US'
-                  ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
-                  : 'border border-transparent text-[#787774] hover:text-[#111111]'
-              }`}
-            >
-              US Banks ({usPeers.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setRegion('UK')}
-              className={`rounded-[5px] px-3 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                region === 'UK'
-                  ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
-                  : 'border border-transparent text-[#787774] hover:text-[#111111]'
-              }`}
-            >
-              UK Banks ({ukPeers.length})
-            </button>
-          </div>
-          <span className="hidden text-[11px] text-[#9B9A97] sm:inline">
-            peers_summary.json
-          </span>
-        </div>
+        <span className="text-[11px] text-[#9B9A97]">peers_summary.json</span>
       </div>
-
-      {/* Show regime note cleanly only on UK tab */}
-      {isUk && data.comparison_warning && (
-        <div className="flex items-start gap-2 border-b border-[#EAEAEA] bg-[#FBF3DB]/70 px-5 py-2.5 text-[11px] leading-relaxed text-[#956400] sm:px-6">
-          <AlertTriangle
-            className="mt-0.5 h-3.5 w-3.5 shrink-0"
-            strokeWidth={2}
-          />
-          <span>
-            {data.comparison_warning} Note: IFRS 9 banks are ingested for
-            historical peer benchmarking (`2022–Q3&apos;26`, `$0.00M` bridged
-            ties); forecast workbooks currently cover the 6 US G-SIBs.
-          </span>
-        </div>
-      )}
 
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left">
@@ -131,19 +87,22 @@ export function PeerComparison({
           </thead>
           <tbody className="divide-y divide-[#F0EFEA] text-[12px] tabular-nums">
             {visiblePeers.map((peer) => {
-              const isSelected = !isUk && peer.entity_id === selectedEntity;
+              const id = peer.entity_id as string;
+              const isSelected = isUk
+                ? id === selectedUkEntity
+                : id === selectedEntity;
               return (
                 <tr
-                  key={peer.entity_id}
+                  key={id}
                   onClick={() => {
-                    if (!isUk) onSelectEntity(peer.entity_id);
+                    if (isUk) {
+                      onSelectUkEntity(id as 'HSBC' | 'STAN');
+                    } else {
+                      onSelectEntity(peer.entity_id);
+                    }
                   }}
-                  className={`transition-colors ${
-                    isUk
-                      ? 'hover:bg-[#FBFBFA]'
-                      : isSelected
-                        ? 'cursor-pointer bg-[#E1F3FE]/45'
-                        : 'cursor-pointer hover:bg-[#FBFBFA]'
+                  className={`cursor-pointer transition-colors ${
+                    isSelected ? 'bg-[#E1F3FE]/45' : 'hover:bg-[#FBFBFA]'
                   }`}
                 >
                   <td
@@ -155,7 +114,7 @@ export function PeerComparison({
                       {isSelected && (
                         <span className="h-1.5 w-1.5 rounded-full bg-[#1F6C9F]" />
                       )}
-                      {peer.entity_id}
+                      {id}
                     </span>
                   </td>
                   <td className="px-3 py-2.5 text-right font-medium text-[#111111] whitespace-nowrap">
@@ -186,7 +145,7 @@ export function PeerComparison({
                   </td>
                   <td className="px-4 py-2.5">
                     {isUk ? (
-                      <span className="inline-flex items-center rounded-full bg-[#F7F6F3] px-2.5 py-0.5 text-[10px] font-medium text-[#787774] border border-[#EAEAEA] whitespace-nowrap">
+                      <span className="inline-flex items-center rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-2.5 py-0.5 text-[10px] font-medium text-[#787774] whitespace-nowrap">
                         IR Data Pack · 19 qtrs
                       </span>
                     ) : (
