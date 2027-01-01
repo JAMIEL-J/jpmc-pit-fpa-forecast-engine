@@ -61,15 +61,16 @@ def _extract_quarter_end(report_date: str) -> tuple[str, int, int] | None:
     return f"{y}-12-31", y, 4
 
 
-def _collect_filings(cik: str, headers: dict[str, str]) -> dict[str, tuple[str, str, str, int, int]]:
+def _collect_filings(cik: str, headers: dict[str, str], recent_only: bool = False) -> dict[str, tuple[str, str, str, int, int]]:
     """Return earliest 10-Q/10-K per quarter-end: {period_end: (filing_date, accn, primary_doc, fy, fq)}."""
     sub = requests.get(f"https://data.sec.gov/submissions/CIK{cik}.json", headers=headers, timeout=30).json()
     buckets = [sub["filings"]["recent"]]
-    for fobj in sub["filings"].get("files", []):
-        if fobj.get("filingTo", "9999-12-31") >= "2022-04-01" and fobj.get("filingFrom", "0000-01-01") <= "2027-03-31":
-            name = fobj.get("name", "")
-            if name:
-                buckets.append(requests.get(f"https://data.sec.gov/submissions/{name}", headers=headers, timeout=30).json())
+    if not recent_only:
+        for fobj in sub["filings"].get("files", []):
+            if fobj.get("filingTo", "9999-12-31") >= "2022-04-01" and fobj.get("filingFrom", "0000-01-01") <= "2027-03-31":
+                name = fobj.get("name", "")
+                if name:
+                    buckets.append(requests.get(f"https://data.sec.gov/submissions/{name}", headers=headers, timeout=30).json())
 
     found: dict[str, tuple[str, str, str, int, int]] = {}
     for rec in buckets:
@@ -273,7 +274,8 @@ def main() -> None:
     ]
     for eid, kws, parser in rhtm_specs:
         cik = US_CIKS[eid]
-        filings = _collect_filings(cik, headers)
+        has_n = sum(1 for e, _ in existing if e == eid)
+        filings = _collect_filings(cik, headers, recent_only=has_n >= 19)
         got = []
         for p_end, (fdate, accn, _doc, fy, fq) in filings.items():
             if (eid, p_end) in existing:
@@ -301,7 +303,8 @@ def main() -> None:
     ]
     for eid, parser in html_specs:
         cik = US_CIKS[eid]
-        filings = _collect_filings(cik, headers)
+        has_n = sum(1 for e, _ in existing if e == eid)
+        filings = _collect_filings(cik, headers, recent_only=has_n >= 19)
         got = []
         for p_end, (fdate, accn, doc, fy, fq) in filings.items():
             if (eid, p_end) in existing:

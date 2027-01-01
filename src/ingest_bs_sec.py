@@ -409,28 +409,8 @@ def ingest_us_balance_sheets(db_path: Path | str = DB_PATH) -> None:
             if key not in by_mid_period:
                 by_mid_period[key] = r
 
-        # Store explicit NULL CET1_RATIO rows ONLY for filed quarters with TOTAL_ASSETS
-        for p_end in QUARTERS:
-            ref_row = by_mid_period.get(("TOTAL_ASSETS", p_end))
-            if not ref_row:
-                continue
-            dt = datetime.strptime(p_end, "%Y-%m-%d")
-            fdate = str(ref_row["filing_date"])
-            surl = str(ref_row["source_url"])
-            by_mid_period[("CET1_RATIO", p_end)] = {
-                "entity_id": eid,
-                "accounting_std": "US_GAAP",
-                "reporting_ccy": "USD",
-                "statement_type": "CAPITAL",
-                "metric_id": "CET1_RATIO",
-                "period_end": p_end,
-                "fiscal_year": dt.year,
-                "fiscal_quarter": (dt.month - 1) // 3 + 1,
-                "value": None,
-                "filing_date": fdate,
-                "source_tag": "NULL:not_in_companyfacts_us_gaap",
-                "source_url": surl,
-            }
+        # CET1_RATIO is owned by src/ingest_us_cet1.py (Standardized basis across all 6 US banks).
+        # Never insert NULL placeholders here or wipe verified CET1_RATIO rows below.
 
         # Verify A = L + E identity across every quarter where all 3 exist
         max_diff = 0.0
@@ -453,7 +433,10 @@ def ingest_us_balance_sheets(db_path: Path | str = DB_PATH) -> None:
 
     with get_connection(db_path) as con:
         placeholders = ",".join("?" for _ in US_BS_CIKS)
-        con.execute(f"DELETE FROM raw_balance_sheet_items WHERE entity_id IN ({placeholders});", list(US_BS_CIKS.keys()))
+        con.execute(
+            f"DELETE FROM raw_balance_sheet_items WHERE entity_id IN ({placeholders}) AND metric_id != 'CET1_RATIO';",
+            list(US_BS_CIKS.keys()),
+        )
         con.executemany(
             """
             INSERT INTO raw_balance_sheet_items (
