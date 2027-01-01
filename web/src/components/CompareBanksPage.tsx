@@ -227,7 +227,7 @@ export function CompareBanksPage({ data }: CompareBanksPageProps) {
   if (!data) {
     return (
       <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] p-8 text-center text-[13px] text-[#787774]">
-        Loading comparison data (`bank_compare.json`)…
+        Loading bank comparison data…
       </div>
     );
   }
@@ -263,14 +263,13 @@ export function CompareBanksPage({ data }: CompareBanksPageProps) {
         <span className="text-[11px] text-[#9B9A97] tabular-nums">
           {subPage === 'drivers'
             ? periodMode === 'ltm'
-              ? `Window: LTM ending ${data.banks[0]?.latest_period_end ?? '—'} (last 4 quarters)`
-              : `Window: Latest Qtr (${data.banks[0]?.latest_period_end ?? '—'})`
+              ? `LTM ending ${data.banks[0]?.latest_period_end ?? '—'} (last 4 quarters)`
+              : `Latest Qtr (${data.banks[0]?.latest_period_end ?? '—'})`
             : h2hPeriod === 'fy25_base'
-              ? 'Window: FY25 Core BASE vs. Naive'
+              ? 'FY25 Core BASE vs. Naive'
               : h2hPeriod === 'ltm'
-                ? `Window: LTM ending ${bankA?.latest_period_end ?? '—'}`
-                : `Window: Latest Qtr (${bankA?.latest_period_end ?? '—'})`}{' '}
-          · bank_compare.json
+                ? `LTM ending ${bankA?.latest_period_end ?? '—'}`
+                : `Latest Qtr (${bankA?.latest_period_end ?? '—'})`}
         </span>
       </div>
 

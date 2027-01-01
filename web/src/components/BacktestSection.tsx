@@ -123,7 +123,7 @@ export function BacktestSection({
               Out-of-Sample Backtest Leaderboard (BASE vs. Naive Persistence)
             </h2>
             <p className="mt-0.5 text-[11px] text-[#787774]">
-              backtest_leaderboard.json · Pre-computed in DuckDB
+              Out-of-sample core forecasts vs. trailing-4Q naive persistence
             </p>
           </div>
           <div className="flex flex-wrap rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">

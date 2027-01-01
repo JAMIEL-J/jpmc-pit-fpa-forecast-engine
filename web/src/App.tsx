@@ -303,7 +303,7 @@ export default function App() {
         }
       } else {
         setUpToDateToast(
-          `Could not re-fetch peers_summary.json (HTTP ${pRes.status}). Latest loaded quarter: ${maxLatestPeriod}. Workflow status: ${wf.label}.`
+          `Could not refresh peer summary data (HTTP ${pRes.status}). Latest loaded quarter: ${maxLatestPeriod}. Workflow status: ${wf.label}.`
         );
       }
     } finally {
@@ -389,148 +389,142 @@ export default function App() {
     activeTab === 'workbook' || activeTab === 'audit';
   const activeAnyEntity = (isUk ? selectedUkEntity : selectedEntity) as EntityId;
   const downloadUrl = `${RAW_REPO_BASE}/output/${activeAnyEntity}_FY25_FY26_FPA_Model.xlsx`;
-  const generatedAt =
-    preview?.generated_at_utc ?? peers?.generated_at_utc ?? '—';
 
   return (
-    <div className="min-h-screen bg-[#F7F6F3] text-[#2F3437]">
-      {/* Minimal Editorial Header with Top-Level US / UK Slicer */}
+    <div className="min-h-[100dvh] bg-[#F7F6F3] text-[#2F3437]">
+      {/* Refined Editorial Header — FP&A Analyst Workspace */}
       <header className="sticky top-0 z-40 border-b border-[#EAEAEA] bg-[#FFFFFF]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-6 py-3.5">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-[#111111]">
-                G-SIB Point-in-Time FP&amp;A Preview Engine
-              </h1>
-              {isUk ? (
-                <span className="rounded-full border border-[#1F6C9F]/20 bg-[#E1F3FE] px-2.5 py-0.5 text-[11px] font-medium tracking-[0.02em] text-[#1F6C9F]">
-                  IFRS 9 · IR Data Packs
-                </span>
-              ) : (
-                <span className="rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-2.5 py-0.5 text-[11px] font-medium tracking-[0.02em] text-[#787774]">
-                  US GAAP · CECL (ASC 326)
-                </span>
-              )}
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-[#787774] tabular-nums">
-              <span>Generated {generatedAt} · Zero client-side P&amp;L math</span>
-              <span className="text-[#EAEAEA]">|</span>
-              <button
-                type="button"
-                onClick={handleCheckUpdates}
-                disabled={checkingUpdates}
-                title={`All banks latest quarter: ${maxLatestPeriod} · Workflow status: ${runStatus.label} · Weekly refresh tracks new US GAAP SEC filings & macro vintages; model cutoffs (2024-12-31, 2026-11-06) advance on explicit quarterly releases; HSBC/STAN update manually from IR Data Packs.`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-medium text-[#2F3437] transition-colors hover:border-[#D4D3CE] hover:bg-[#FFFFFF] disabled:opacity-60"
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    runStatus.state === 'running'
-                      ? 'animate-pulse bg-[#9A6700]'
-                      : runStatus.state === 'failed'
-                        ? 'bg-[#C44545]'
-                        : 'bg-[#3B7A57]'
-                  }`}
-                />
-                <span>
-                  {runStatus.state === 'running'
-                    ? 'Refresh running'
-                    : runStatus.state === 'failed'
-                      ? 'Refresh failed'
-                      : 'Check for updates'}
-                </span>
-                <span className="text-[#9B9A97]">· {runStatus.label}</span>
-                <RefreshCw
-                  className={`h-3 w-3 text-[#787774] ${
-                    checkingUpdates ? 'animate-spin' : ''
-                  }`}
-                />
-              </button>
-            </div>
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-6 py-3">
+          {/* Brand + Accounting Basis */}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h1 className="text-[18px] font-semibold tracking-[-0.025em] text-[#111111]">
+              Vintageline
+            </h1>
+            {isUk ? (
+              <span className="rounded-full border border-[#1F6C9F]/20 bg-[#E1F3FE] px-2.5 py-0.5 text-[11px] font-medium tracking-[0.01em] text-[#1F6C9F] whitespace-nowrap">
+                IFRS 9 · USD
+              </span>
+            ) : (
+              <span className="rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-2.5 py-0.5 text-[11px] font-medium tracking-[0.01em] text-[#787774] whitespace-nowrap">
+                US GAAP · CECL (ASC 326)
+              </span>
+            )}
           </div>
 
-          {showHeaderSelectors && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Region Slicer (Live Workbook & Audit Log only) */}
-            <div className="flex rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">
-              <button
-                type="button"
-                onClick={() => setRegion('US')}
-                className={`rounded-[5px] px-3 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap ${
-                  region === 'US'
-                    ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
-                    : 'border border-transparent text-[#787774] hover:text-[#111111]'
-                }`}
-              >
-                US Banks
-              </button>
-              <button
-                type="button"
-                onClick={() => setRegion('UK')}
-                className={`rounded-[5px] px-3 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap ${
-                  region === 'UK'
-                    ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
-                    : 'border border-transparent text-[#787774] hover:text-[#111111]'
-                }`}
-              >
-                UK Banks
-              </button>
-            </div>
+          {/* Right Controls: Selectors (Live Workbook & Audit Log) + Update Status Pill */}
+          <div className="flex flex-wrap items-center gap-2">
+            {showHeaderSelectors && (
+              <>
+                <div className="flex rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setRegion('US')}
+                    className={`rounded-[5px] px-2.5 py-1 text-[12px] font-medium transition-colors whitespace-nowrap active:scale-[0.98] ${
+                      region === 'US'
+                        ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
+                        : 'border border-transparent text-[#787774] hover:text-[#111111]'
+                    }`}
+                  >
+                    US Banks
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRegion('UK')}
+                    className={`rounded-[5px] px-2.5 py-1 text-[12px] font-medium transition-colors whitespace-nowrap active:scale-[0.98] ${
+                      region === 'UK'
+                        ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
+                        : 'border border-transparent text-[#787774] hover:text-[#111111]'
+                    }`}
+                  >
+                    UK Banks
+                  </button>
+                </div>
 
-            {/* Region-Scoped Bank Selector */}
-            {isUk ? (
-              <div className="flex rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">
-                {UK_ENTITIES.map((eid) => (
-                  <button
-                    key={eid}
-                    type="button"
-                    onClick={() => setSelectedUkEntity(eid)}
-                    className={`rounded-[5px] px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                      selectedUkEntity === eid
-                        ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
-                        : 'border border-transparent text-[#787774] hover:text-[#111111]'
-                    }`}
-                  >
-                    {eid}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="flex rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">
-                {US_ENTITIES.map((eid) => (
-                  <button
-                    key={eid}
-                    type="button"
-                    onClick={() => setSelectedEntity(eid)}
-                    className={`rounded-[5px] px-3 py-1.5 text-[12px] font-medium transition-colors ${
-                      selectedEntity === eid
-                        ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
-                        : 'border border-transparent text-[#787774] hover:text-[#111111]'
-                    }`}
-                  >
-                    {eid}
-                  </button>
-                ))}
-              </div>
+                {isUk ? (
+                  <div className="flex rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">
+                    {UK_ENTITIES.map((eid) => (
+                      <button
+                        key={eid}
+                        type="button"
+                        onClick={() => setSelectedUkEntity(eid)}
+                        className={`rounded-[5px] px-2.5 py-1 text-[12px] font-medium transition-colors active:scale-[0.98] ${
+                          selectedUkEntity === eid
+                            ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
+                            : 'border border-transparent text-[#787774] hover:text-[#111111]'
+                        }`}
+                      >
+                        {eid}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">
+                    {US_ENTITIES.map((eid) => (
+                      <button
+                        key={eid}
+                        type="button"
+                        onClick={() => setSelectedEntity(eid)}
+                        className={`rounded-[5px] px-2.5 py-1 text-[12px] font-medium transition-colors active:scale-[0.98] ${
+                          selectedEntity === eid
+                            ? 'border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]'
+                            : 'border border-transparent text-[#787774] hover:text-[#111111]'
+                        }`}
+                      >
+                        {eid}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <a
+                  href={downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#111111] px-3 py-1.5 text-[12px] font-medium text-[#FFFFFF] whitespace-nowrap transition-all hover:bg-[#333333] active:scale-[0.98]"
+                >
+                  <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Download .xlsx
+                </a>
+              </>
             )}
 
-            {/* Download */}
-            <a
-              href={downloadUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-md bg-[#111111] px-3.5 py-2 text-[12px] font-medium text-[#FFFFFF] transition-all hover:bg-[#333333] active:scale-[0.98]"
+            <button
+              type="button"
+              onClick={handleCheckUpdates}
+              disabled={checkingUpdates}
+              title={`Latest quarter: ${maxLatestPeriod} · Workflow status: ${runStatus.label} · Weekly refresh checks US GAAP SEC filings and macro vintages; model cutoffs advance on explicit quarterly releases.`}
+              className="inline-flex h-[32px] items-center gap-2 rounded-md border border-[#EAEAEA] bg-[#FFFFFF] px-3 text-[12px] font-medium text-[#2F3437] whitespace-nowrap transition-all hover:border-[#D4D3CE] hover:bg-[#F7F6F3] active:scale-[0.98] disabled:opacity-60"
             >
-              <Download className="h-3.5 w-3.5" strokeWidth={2} />
-              Download .xlsx
-            </a>
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  runStatus.state === 'running'
+                    ? 'animate-pulse bg-[#9A6700]'
+                    : runStatus.state === 'failed'
+                      ? 'bg-[#C44545]'
+                      : 'bg-[#3B7A57]'
+                }`}
+              />
+              <span>
+                {runStatus.state === 'running'
+                  ? 'Refreshing…'
+                  : runStatus.state === 'failed'
+                    ? 'Refresh failed'
+                    : 'Check updates'}
+              </span>
+              <RefreshCw
+                className={`h-3 w-3 shrink-0 text-[#787774] ${
+                  checkingUpdates ? 'animate-spin' : ''
+                }`}
+                strokeWidth={1.75}
+              />
+            </button>
           </div>
-          )}
         </div>
       </header>
 
       {/* Release Notification Banners */}
       {(newQuarters.length > 0 || upToDateToast) && (
-        <div className="mx-auto max-w-[1360px] px-6 pt-4">
+        <div className="mx-auto max-w-[1400px] px-6 pt-4">
           {newQuarters.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#3B7A57]/25 bg-[#EDF3EC] px-4 py-2.5 text-[13px] text-[#2F5D44]">
               <div className="flex items-center gap-2">
@@ -575,7 +569,7 @@ export default function App() {
         aria-label="Primary sections"
         className="border-b border-[#EAEAEA] bg-[#FFFFFF]"
       >
-        <div className="mx-auto flex max-w-[1360px] items-center gap-1 overflow-x-auto px-6">
+        <div className="mx-auto flex max-w-[1400px] items-center gap-1 overflow-x-auto px-6">
           {NAV_TABS.map(({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
@@ -583,13 +577,13 @@ export default function App() {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-[12.5px] font-medium whitespace-nowrap transition-colors ${
+                className={`inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-[12.5px] font-medium whitespace-nowrap transition-colors active:scale-[0.99] ${
                   active
                     ? 'border-[#111111] text-[#111111]'
                     : 'border-transparent text-[#787774] hover:border-[#D4D3CE] hover:text-[#111111]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" strokeWidth={1.8} />
+                <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
                 {label}
               </button>
             );
@@ -597,8 +591,8 @@ export default function App() {
         </div>
       </nav>
 
-      {/* Main Content — Active Tab Scoped to Selected Region */}
-      <main className="mx-auto max-w-[1360px] space-y-6 px-6 py-8">
+      {/* Main Content — Active Tab */}
+      <main className="mx-auto max-w-[1400px] space-y-6 px-6 py-7">
         {activeTab === 'workbook' && (
           <div className="animate-reveal">
             <ExcelPreview
@@ -611,8 +605,16 @@ export default function App() {
 
         {activeTab === 'peers' && (
           <div className="animate-reveal space-y-6">
-            <PeerComparison data={peers} region="US" />
-            <PeerComparison data={peers} region="UK" />
+            <PeerComparison
+              data={peers}
+              region="US"
+              selectedEntity={activeAnyEntity}
+            />
+            <PeerComparison
+              data={peers}
+              region="UK"
+              selectedEntity={activeAnyEntity}
+            />
           </div>
         )}
 
@@ -661,7 +663,7 @@ export default function App() {
 
       {/* Minimal Governance Footer */}
       <footer className="mt-10 border-t border-[#EAEAEA] bg-[#FFFFFF]">
-        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-6 py-6 text-[12px] text-[#787774]">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-6 py-5 text-[12px] text-[#787774]">
           <p className="max-w-4xl leading-relaxed">
             <span className="font-semibold text-[#111111]">
               SR 26-2 Governance Note:

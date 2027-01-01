@@ -6,11 +6,13 @@ import { formatPctFromRatio, formatUsdM } from '../utils/format';
 interface PeerComparisonProps {
   data: PeersSummary | null;
   region: 'US' | 'UK';
+  selectedEntity?: string;
 }
 
 export function PeerComparison({
   data,
   region,
+  selectedEntity,
 }: PeerComparisonProps) {
   const isUk = region === 'UK';
 
@@ -45,7 +47,7 @@ export function PeerComparison({
           )}
         </div>
         <span className="text-[11px] text-[#9B9A97] tabular-nums">
-          Window: FY25 (Q1 &apos;25–Q4 &apos;25) · peers_summary.json
+          FY25 Actuals (Q1 &apos;25–Q4 &apos;25)
         </span>
       </div>
 
@@ -89,13 +91,27 @@ export function PeerComparison({
           <tbody className="divide-y divide-[#F0EFEA] text-[12px] tabular-nums">
             {visiblePeers.map((peer) => {
               const id = peer.entity_id as string;
+              const isSelected = id === selectedEntity;
               return (
                 <tr
                   key={id}
-                  className="transition-colors hover:bg-[#FBFBFA]"
+                  className={
+                    isSelected
+                      ? 'bg-[#E1F3FE]/45'
+                      : 'transition-colors hover:bg-[#FBFBFA]'
+                  }
                 >
-                  <td className="sticky left-0 z-10 bg-[#FFFFFF] px-4 py-2.5 font-semibold text-[#111111] whitespace-nowrap">
-                    {id}
+                  <td
+                    className={`sticky left-0 z-10 px-4 py-2.5 font-semibold text-[#111111] whitespace-nowrap ${
+                      isSelected ? 'bg-[#E1F3FE]/90' : 'bg-[#FFFFFF]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {isSelected && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#1F6C9F]" />
+                      )}
+                      {id}
+                    </span>
                   </td>
                   <td className="px-3 py-2.5 text-right font-medium text-[#111111] whitespace-nowrap">
                     {formatUsdM(peer.fy25_net_rev_m)}
