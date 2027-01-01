@@ -576,24 +576,26 @@ export function CompareBanksPage({ data }: CompareBanksPageProps) {
             </div>
           </div>
 
-          {/* Methodology & Not-Ingested Ratios Footnote */}
+          {/* Methodology & Coverage Footnote */}
           <div className="rounded-xl border border-[#EAEAEA] bg-[#FBFBFA] px-5 py-4 text-[11.5px] leading-relaxed text-[#787774]">
             <p className="flex items-start gap-2">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#1F6C9F]" />
               <span>
                 <span className="font-semibold text-[#2F3437]">
-                  Income-statement drivers only:
+                  Methodology notes:
                 </span>{' '}
                 {data.methodology_notes.regime_caveat}{' '}
                 {data.methodology_notes.business_model_caveat}
               </span>
             </p>
-            <p className="mt-2 pl-5">
-              <span className="font-medium text-[#2F3437]">
-                Not ingested (`N/A — not ingested`):
-              </span>{' '}
-              {data.methodology_notes.not_ingested_ratios.join(', ')}.
-            </p>
+            {data.methodology_notes.not_ingested_ratios.length > 0 && (
+              <p className="mt-2 pl-5">
+                <span className="font-medium text-[#2F3437]">
+                  Not yet ingested:
+                </span>{' '}
+                {data.methodology_notes.not_ingested_ratios.join(', ')}.
+              </p>
+            )}
           </div>
         </div>
       ) : (

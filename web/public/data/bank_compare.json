@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T15:37:27Z",
+  "generated_at_utc": "2027-01-01T17:40:04Z",
   "excluded_peers": [],
   "methodology_notes": {
     "formulas": {
@@ -18,12 +18,9 @@
     "balance_sheet_coverage_note": "All 11 banks (JPM, BAC, C, WFC, GS, MS, HSBC, STAN, BCS, NWG, LYG): 19/19 quarters (2022-03-31..2026-09-30) for A, L, E, Loans, Deposits ($0.00M/\u00a30.00M A=L+E) and CET1_RATIO (Standardized for US GAAP; zero QoQ jumps > 1.5pp).",
     "business_model_caveat": "IB & Wealth peers (GS, MS) carry smaller traditional loan books than Universal banks (JPM, BAC, C, WFC, HSBC, STAN, BCS, NWG, LYG), so lower PCL / NET_REV reflects business mix rather than superior underwriting. BCS (Barclays) is classified Universal but carries a material Corporate & Investment Bank mix. GBP-reporting peers (BCS, NWG, LYG) are translated to USD via FRED DEXUSUK (quarterly avg for flows, EOP for stocks).",
     "not_ingested_ratios": [
-      "CET1",
       "RWA",
       "LCR",
-      "NIM",
-      "PCL / Total Loans",
-      "Loans / Deposits"
+      "NIM"
     ]
   },
   "banks": [

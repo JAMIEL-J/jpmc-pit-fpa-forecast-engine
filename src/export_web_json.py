@@ -295,12 +295,9 @@ def _build_bank_compare(con: object, generated_at: str) -> tuple[dict[str, objec
                 "GBP-reporting peers (BCS, NWG, LYG) are translated to USD via FRED DEXUSUK (quarterly avg for flows, EOP for stocks)."
             ),
             "not_ingested_ratios": [
-                "CET1",
                 "RWA",
                 "LCR",
                 "NIM",
-                "PCL / Total Loans",
-                "Loans / Deposits",
             ],
         },
         "banks": banks,
