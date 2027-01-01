@@ -114,6 +114,14 @@ def ingest_ifrs_directory(
     dir_path = Path(ifrs_dir)
     csv_files = sorted(dir_path.glob("*.csv"))
 
+    with get_connection(db_path) as con:
+        fx_rows = con.execute(
+            "SELECT period_end, fx_avg_usd_per_gbp, fx_eop_usd_per_gbp FROM raw_fx_rates WHERE pair = 'DEXUSUK';"
+        ).fetchall()
+    fx_map: dict[str, tuple[float, float]] = {
+        str(p): (float(avg), float(eop)) for p, avg, eop in fx_rows
+    }
+
     out_rows: list[dict[str, object]] = []
     bs_rows: list[dict[str, object]] = []
     entity_summary: dict[str, tuple[int, str, str]] = {}
@@ -124,30 +132,43 @@ def ingest_ifrs_directory(
             print(f"Skipping template-only/empty IFRS file: {csv_path.name}")
             continue
 
-        # Group by (entity_id, period_end, filing_date) to validate every quarter strictly
+        # Group by (entity_id, period_end, filing_date) to validate every quarter strictly in native currency
         grouped: dict[tuple[str, str, str], dict[str, float]] = {}
         bs_grouped: dict[tuple[str, str, str], dict[str, float | None]] = {}
         for row in rows:
             eid = row["entity_id"].strip()
+            ccy = row["currency"].strip() or "USD"
             p_end = date.fromisoformat(row["period_end"].strip()).isoformat()
             f_date = date.fromisoformat(row["filing_date"].strip()).isoformat()
             mid = row["metric_id"].strip()
             raw_val = row["value_m"].strip()
 
+            if ccy == "GBP":
+                if p_end not in fx_map:
+                    raise ValueError(f"{csv_path.name} [{eid} {p_end}]: missing DEXUSUK FX rate in raw_fx_rates")
+                fx_avg, fx_eop = fx_map[p_end]
+            else:
+                fx_avg = fx_eop = 1.0
+
             if mid in BS_METRICS:
-                val_opt = float(raw_val) if raw_val != "" else None
-                bs_grouped.setdefault((eid, p_end, f_date), {})[mid] = val_opt
+                native_opt = float(raw_val) if raw_val != "" else None
+                bs_grouped.setdefault((eid, p_end, f_date), {})[mid] = native_opt
+                usd_opt = (
+                    None
+                    if native_opt is None
+                    else (native_opt if mid == "CET1_RATIO" else round(native_opt * fx_eop, 2))
+                )
                 bs_rows.append(
                     {
                         "entity_id": eid,
                         "accounting_std": row["accounting_regime"].strip() or "IFRS_9",
-                        "reporting_ccy": row["currency"].strip() or "USD",
+                        "reporting_ccy": ccy,
                         "statement_type": "CAPITAL" if mid == "CET1_RATIO" else "BALANCE_SHEET",
                         "metric_id": mid,
                         "period_end": p_end,
                         "fiscal_year": int(row["fiscal_year"]),
                         "fiscal_quarter": int(row["fiscal_quarter"]),
-                        "value": val_opt,
+                        "value": usd_opt,
                         "filing_date": f_date,
                         "source_tag": row["ecl_stage_note"].strip(),
                         "source_url": row["source_url"].strip(),
@@ -155,21 +176,22 @@ def ingest_ifrs_directory(
                 )
                 continue
 
-            val = float(raw_val)
-            grouped.setdefault((eid, p_end, f_date), {})[mid] = val
+            native_val = float(raw_val)
+            grouped.setdefault((eid, p_end, f_date), {})[mid] = native_val
+            usd_val = round(native_val * fx_avg, 2)
 
             out_rows.append(
                 {
                     "entity_id": eid,
                     "accounting_std": row["accounting_regime"].strip() or "IFRS_9",
-                    "reporting_ccy": row["currency"].strip() or "USD",
+                    "reporting_ccy": ccy,
                     "metric_id": mid,
                     "line_item_name": METRIC_DISPLAY_NAMES.get(mid, mid),
                     "segment": "CONSOLIDATED",
                     "period_end": p_end,
                     "fiscal_year": int(row["fiscal_year"]),
                     "fiscal_quarter": int(row["fiscal_quarter"]),
-                    "value_usd_m": val,
+                    "value_usd_m": usd_val,
                     "filing_type": "IR_DATA_PACK",
                     "filing_date": f_date,
                     "source_url": row["source_url"].strip(),

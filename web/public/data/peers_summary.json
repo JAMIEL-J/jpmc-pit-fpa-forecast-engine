@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T07:24:27Z",
+  "generated_at_utc": "2027-01-01T12:13:22Z",
   "comparison_warning": "CROSS-REGIME WARNING: Comparing US_GAAP (CECL (ASC 326)) against IFRS (IFRS 9). CECL recognizes lifetime expected credit losses upfront at origination, whereas IFRS 9 recognizes 12-month ECL in Stage 1 and lifetime ECL only in Stages 2/3; credit cost ratios (PCL/NET_REV vs. ECL_TOTAL/NET_REV) are not directly apples-to-apples.",
   "excluded_peers": [],
   "peers": [
@@ -113,6 +113,21 @@
       ]
     },
     {
+      "entity_id": "BCS",
+      "accounting_std": "IFRS",
+      "credit_standard": "IFRS 9",
+      "ingestion_mode": "IR_DATA_PACK",
+      "latest_period_end": "2026-09-30",
+      "latest_filing_date": "2026-10-22",
+      "fy25_net_rev_m": 38393.2,
+      "efficiency_ratio": 0.6096,
+      "comp_ratio": null,
+      "credit_cost_ratio": 0.0782,
+      "unscreened_periods": [
+        "ALL"
+      ]
+    },
+    {
       "entity_id": "HSBC",
       "accounting_std": "IFRS",
       "credit_standard": "IFRS 9",
@@ -123,6 +138,21 @@
       "efficiency_ratio": 0.5336,
       "comp_ratio": null,
       "credit_cost_ratio": 0.0564,
+      "unscreened_periods": [
+        "ALL"
+      ]
+    },
+    {
+      "entity_id": "NWG",
+      "accounting_std": "IFRS",
+      "credit_standard": "IFRS 9",
+      "ingestion_mode": "IR_DATA_PACK",
+      "latest_period_end": "2026-09-30",
+      "latest_filing_date": "2026-10-30",
+      "fy25_net_rev_m": 21958.6,
+      "efficiency_ratio": 0.4964,
+      "comp_ratio": null,
+      "credit_cost_ratio": 0.0402,
       "unscreened_periods": [
         "ALL"
       ]

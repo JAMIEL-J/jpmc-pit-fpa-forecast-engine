@@ -134,6 +134,19 @@ def _create_tables(con: duckdb.DuckDBPyConnection) -> None:
         """
     )
 
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS raw_fx_rates (
+            pair                VARCHAR NOT NULL,
+            period_end          DATE NOT NULL,
+            fx_avg_usd_per_gbp  DOUBLE NOT NULL,
+            fx_eop_usd_per_gbp  DOUBLE NOT NULL,
+            obs_count           INTEGER NOT NULL,
+            PRIMARY KEY (pair, period_end)
+        );
+        """
+    )
+
 
 def _create_pit_view(
     con: duckdb.DuckDBPyConnection, view_name: str, cutoff_date: str

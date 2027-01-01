@@ -96,9 +96,64 @@ def ingest_fred(db_path: Path | str = DB_PATH) -> dict[str, tuple[int, str, str]
     }
 
 
+FRED_DAILY_FX_URL = (
+    "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DEXUSUK&cosd=2022-01-01"
+)
+
+
+def ingest_dexusuk_fx(db_path: Path | str = DB_PATH, timeout: int = 60) -> list[tuple[str, float, float, int]]:
+    """Fetch daily FRED DEXUSUK (USD per 1 GBP) and upsert quarterly avg/EOP into raw_fx_rates."""
+    init_db(db_path)
+    resp = requests.get(FRED_DAILY_FX_URL, timeout=timeout)
+    resp.raise_for_status()
+
+    daily: list[tuple[str, float]] = []
+    for row in csv.DictReader(io.StringIO(resp.text)):
+        d = (row.get("observation_date") or row.get("DATE") or "").strip()
+        v = (row.get("DEXUSUK") or "").strip()
+        if not d or not v or v == ".":
+            continue
+        daily.append((d, float(v)))
+
+    quarters: dict[str, list[tuple[str, float]]] = {}
+    for d, v in daily:
+        yr, mo = int(d[:4]), int(d[5:7])
+        q = (mo - 1) // 3 + 1
+        md = {1: "03-31", 2: "06-30", 3: "09-30", 4: "12-31"}[q]
+        q_end = f"{yr}-{md}"
+        quarters.setdefault(q_end, []).append((d, v))
+
+    out_rows: list[tuple[str, str, float, float, int]] = []
+    for q_end in sorted(quarters):
+        obs = sorted(quarters[q_end], key=lambda x: x[0])
+        vals = [v for _, v in obs]
+        fx_avg = round(sum(vals) / len(vals), 6)
+        fx_eop = round(obs[-1][1], 6)
+        out_rows.append(("DEXUSUK", q_end, fx_avg, fx_eop, len(vals)))
+
+    with get_connection(db_path) as con:
+        con.executemany(
+            """
+            INSERT INTO raw_fx_rates (pair, period_end, fx_avg_usd_per_gbp, fx_eop_usd_per_gbp, obs_count)
+            VALUES (?, CAST(? AS DATE), ?, ?, ?)
+            ON CONFLICT (pair, period_end)
+            DO UPDATE SET
+                fx_avg_usd_per_gbp = excluded.fx_avg_usd_per_gbp,
+                fx_eop_usd_per_gbp = excluded.fx_eop_usd_per_gbp,
+                obs_count          = excluded.obs_count;
+            """,
+            out_rows,
+        )
+    return [(q, avg, eop, n) for _pair, q, avg, eop, n in out_rows]
+
+
 if __name__ == "__main__":
     stats = ingest_fred()
     total = sum(v[0] for v in stats.values())
     print(f"Upserted ALFRED vintage macro data into {DB_PATH} ({total} total rows across {len(ALFRED_VINTAGES)} vintages):")
     for sid, (cnt, min_d, max_d) in stats.items():
         print(f"  {sid:10s}: {cnt:5d} rows ({min_d} to {max_d})")
+    fx_stats = ingest_dexusuk_fx()
+    print(f"Upserted FRED DEXUSUK FX rates ({len(fx_stats)} quarters):")
+    for q, avg, eop, n in fx_stats[-5:]:
+        print(f"  {q}: avg={avg:.4f} eop={eop:.4f} (n={n})")

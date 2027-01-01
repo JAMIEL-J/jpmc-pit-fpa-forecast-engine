@@ -146,3 +146,43 @@ def test_ifrs_excel_and_bridge_parity(entity_id: str) -> None:
             xl_v = float(ws_f.cell(row=row_idx, column=col_idx).value)
             py_v = db[(run_id, scen, tgt, mid)]
             assert abs(xl_v - py_v) <= 0.5, f"[{entity_id}] {run_id} {scen} {tgt} {mid}: xl={xl_v} py={py_v}"
+
+
+@pytest.mark.parametrize("entity_id,expected_is_qtrs", [("BCS", 19), ("NWG", 16)])
+def test_gbp_ifrs_native_ties_and_fx_translation(entity_id: str, expected_is_qtrs: int) -> None:
+    """BCS and NWG CSVs must tie <= £1.5M natively and populate FX-translated USD rows in DuckDB."""
+    csv_path = Path(__file__).resolve().parent.parent / "data" / "ifrs" / f"{entity_id.lower()}_quarterly.csv"
+    assert csv_path.exists()
+    is_by_p: dict[str, dict[str, float]] = {}
+    bs_by_p: dict[str, dict[str, float]] = {}
+    with csv_path.open("r", encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            assert row["currency"] == "GBP"
+            mid = row["metric_id"]
+            val = float(row["value_m"])
+            if mid in ("TOTAL_ASSETS", "TOTAL_LIABILITIES", "TOTAL_LOANS", "TOTAL_DEPOSITS", "TOTAL_EQUITY", "CET1_RATIO"):
+                bs_by_p.setdefault(row["period_end"], {})[mid] = val
+            else:
+                is_by_p.setdefault(row["period_end"], {})[mid] = val
+
+    assert len(is_by_p) == expected_is_qtrs
+    for p_end, m in sorted(is_by_p.items()):
+        assert abs((m["NII"] + m["NIR"]) - m["NET_REV"]) <= TOL_M, f"[{entity_id}] {p_end} REV"
+        br = m["NET_REV"] - m["NIE"] - m["PCL"] - m.get("OTHER_IMPAIRMENT", 0.0) + m.get("ASSOCIATES_JV", 0.0)
+        assert abs(br - m["PTI"]) <= TOL_M, f"[{entity_id}] {p_end} PTI"
+        assert abs((m["PTI"] - m["TAX"]) - m["NET_INC"]) <= TOL_M, f"[{entity_id}] {p_end} NI"
+
+    for p_end, bm in sorted(bs_by_p.items()):
+        if all(k in bm for k in ("TOTAL_ASSETS", "TOTAL_LIABILITIES", "TOTAL_EQUITY")):
+            assert abs(bm["TOTAL_ASSETS"] - (bm["TOTAL_LIABILITIES"] + bm["TOTAL_EQUITY"])) <= 5.0
+        if "CET1_RATIO" in bm:
+            assert 0.05 <= bm["CET1_RATIO"] <= 0.30
+
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        n_fx = con.execute("SELECT COUNT(*) FROM raw_fx_rates WHERE pair='DEXUSUK';").fetchone()[0]
+        assert n_fx >= 19
+        n_usd = con.execute(
+            "SELECT COUNT(DISTINCT period_end) FROM raw_sec_line_items WHERE entity_id=? AND reporting_ccy='GBP';",
+            [entity_id],
+        ).fetchone()[0]
+        assert n_usd == expected_is_qtrs

@@ -34,9 +34,11 @@ BANK_META: dict[str, dict[str, str]] = {
     "MS": {"name": "Morgan Stanley", "business_model": "IB & Wealth"},
     "HSBC": {"name": "HSBC Holdings plc", "business_model": "Universal"},
     "STAN": {"name": "Standard Chartered PLC", "business_model": "Universal"},
+    "BCS": {"name": "Barclays plc", "business_model": "Universal"},
+    "NWG": {"name": "NatWest Group plc", "business_model": "Universal"},
 }
 
-ENTITY_ORDER = ("JPM", "BAC", "C", "WFC", "GS", "MS", "HSBC", "STAN")
+ENTITY_ORDER = ("JPM", "BAC", "C", "WFC", "GS", "MS", "HSBC", "STAN", "BCS", "NWG")
 
 
 def _safe_div(num: float | None, den: float | None, allow_nonpos_den: bool = False) -> float | None:
@@ -282,7 +284,9 @@ def _build_bank_compare(con: object, generated_at: str) -> tuple[dict[str, objec
             ),
             "business_model_caveat": (
                 "IB & Wealth peers (GS, MS) carry smaller traditional loan books than Universal banks "
-                "(JPM, BAC, C, WFC, HSBC, STAN), so lower PCL / NET_REV reflects business mix rather than superior underwriting."
+                "(JPM, BAC, C, WFC, HSBC, STAN, BCS, NWG), so lower PCL / NET_REV reflects business mix rather than superior underwriting. "
+                "BCS (Barclays) is classified Universal but carries a material Corporate & Investment Bank mix. "
+                "GBP-reporting peers (BCS, NWG) are translated to USD via FRED DEXUSUK (quarterly avg for flows, EOP for stocks)."
             ),
             "not_ingested_ratios": [
                 "CET1",
