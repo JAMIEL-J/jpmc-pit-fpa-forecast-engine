@@ -6,9 +6,14 @@ import duckdb
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = PROJECT_ROOT / "output" / "jpmc_fpa.duckdb"
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import CURRENT_CUTOFF_DATE
+
 PIT_CUTOFFS = (
     ("v_pit_2024_12_31", "2024-12-31"),
-    ("v_pit_2026_11_06", "2026-11-06"),
+    ("v_pit_2026_11_06", CURRENT_CUTOFF_DATE),
+    ("v_pit_latest", CURRENT_CUTOFF_DATE),
 )
 
 
@@ -187,30 +192,31 @@ def init_db(db_path: Path | str = DB_PATH) -> Path:
         con.execute("DROP VIEW IF EXISTS v_pit_2026_10_31;")
         for view_name, cutoff_date in PIT_CUTOFFS:
             _create_pit_view(con, view_name, cutoff_date)
-        con.execute(
-            """
-            CREATE OR REPLACE VIEW v_bs_pit_2026_11_06 AS
-            SELECT
-                entity_id,
-                accounting_std,
-                reporting_ccy,
-                statement_type,
-                metric_id,
-                period_end,
-                fiscal_year,
-                fiscal_quarter,
-                value,
-                filing_date,
-                source_tag,
-                source_url
-            FROM raw_balance_sheet_items
-            WHERE filing_date <= DATE '2026-11-06'
-            QUALIFY ROW_NUMBER() OVER (
-                PARTITION BY entity_id, metric_id, period_end
-                ORDER BY filing_date DESC
-            ) = 1;
-            """
-        )
+        for bs_view in ("v_bs_pit_2026_11_06", "v_bs_pit_latest"):
+            con.execute(
+                f"""
+                CREATE OR REPLACE VIEW {bs_view} AS
+                SELECT
+                    entity_id,
+                    accounting_std,
+                    reporting_ccy,
+                    statement_type,
+                    metric_id,
+                    period_end,
+                    fiscal_year,
+                    fiscal_quarter,
+                    value,
+                    filing_date,
+                    source_tag,
+                    source_url
+                FROM raw_balance_sheet_items
+                WHERE filing_date <= DATE '{CURRENT_CUTOFF_DATE}'
+                QUALIFY ROW_NUMBER() OVER (
+                    PARTITION BY entity_id, metric_id, period_end
+                    ORDER BY filing_date DESC
+                ) = 1;
+                """
+            )
     return path
 
 

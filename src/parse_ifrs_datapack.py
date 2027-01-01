@@ -81,8 +81,10 @@ CSV_COLUMNS = (
     "ecl_stage_note",
 )
 
+from src.config import INGEST_MAX_PERIOD
+
 MIN_PERIOD = "2022-03-31"
-MAX_PERIOD = "2026-09-30"
+MAX_PERIOD = INGEST_MAX_PERIOD
 TOL_M = 1.5
 
 

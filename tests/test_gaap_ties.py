@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import duckdb
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import CURRENT_CUTOFF_DATE, EXPECTED_QUARTERS
 
 DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
 TOLERANCE_USD_M = 1.5
@@ -69,19 +73,19 @@ def test_pit_2024_12_31_complete_and_ties(entity_id: str) -> None:
 
 @pytest.mark.parametrize("entity_id", ENTITIES)
 def test_pit_2026_11_06_gaap_ties(entity_id: str) -> None:
-    """All 19 quarters visible as of 2026-11-06 must be complete and tie under US GAAP."""
+    """All quarters visible as of CURRENT_CUTOFF_DATE must be complete and tie under US GAAP."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         rows = con.execute(
             """
             SELECT period_end, metric_id, value_usd_m
-            FROM v_pit_2026_11_06
+            FROM v_pit_latest
             WHERE entity_id = ? AND segment = 'CONSOLIDATED';
             """,
             [entity_id],
         ).fetchall()
-    quarters = _pivot_quarters_strict(rows, f"v_pit_2026_11_06[{entity_id}]")
-    assert len(quarters) == 19
-    _assert_gaap_ties(quarters, f"v_pit_2026_11_06[{entity_id}]")
+    quarters = _pivot_quarters_strict(rows, f"v_pit_latest[{entity_id}]")
+    assert len(quarters) == EXPECTED_QUARTERS
+    _assert_gaap_ties(quarters, f"v_pit_latest[{entity_id}]")
 
 
 @pytest.mark.parametrize("entity_id", ENTITIES + ("HSBC", "STAN", "BCS", "NWG", "LYG"))
@@ -120,11 +124,11 @@ def test_fred_macro_series_active_and_populated() -> None:
             for r in con.execute("SELECT DISTINCT series_id FROM raw_fred_macro;").fetchall()
         }
         q_counts = con.execute(
-            """
+            f"""
             SELECT CAST(DATE_TRUNC('quarter', obs_date) AS VARCHAR) AS qtr, COUNT(*) AS cnt
             FROM raw_fred_macro
             WHERE series_id = 'UNRATE'
-              AND release_date = DATE '2026-11-06'
+              AND release_date = DATE '{CURRENT_CUTOFF_DATE}'
               AND obs_date <= DATE '2026-09-30'
             GROUP BY 1
             ORDER BY 1;

@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import CURRENT_CUTOFF_DATE, CURRENT_MAX_PERIOD
 from src.db import DB_PATH, get_connection, init_db
 
 # Excluded: BAC (Q1'23 custom `bac:` PCL tag, $134M gap) and C (no 2026 companyfacts, composite PCL gap)
@@ -229,7 +230,7 @@ def _forecast_quarters(
     expected_latest = {
         "2023-12-31": date(2023, 9, 30),
         "2024-12-31": date(2024, 9, 30),
-        "2026-11-06": date(2026, 9, 30),
+        CURRENT_CUTOFF_DATE: date.fromisoformat(CURRENT_MAX_PERIOD),
     }.get(cutoff_date)
     if expected_latest is not None:
         actual_latest = pd.to_datetime(actuals["period_end"]).iloc[-1].date()
@@ -363,7 +364,7 @@ def run_all_forecasts(
         ),
         (
             "FY26_9P3_ROLLING",
-            "2026-11-06",
+            CURRENT_CUTOFF_DATE,
             [(date(2026, 12, 31), 4)],
         ),
     ]

@@ -51,6 +51,7 @@ from src.build_excel import (
     _style_header_row,
     recalculate_with_libreoffice,
 )
+from src.config import CURRENT_CUTOFF_DATE, CURRENT_MAX_PERIOD
 from src.db import DB_PATH, get_connection, init_db
 from src.model_engine import (
     NEG_PCL_BEAR_RATE,
@@ -150,7 +151,7 @@ def run_ifrs_forecasts(db_path: Path | str = DB_PATH) -> tuple[int, int]:
     run_specs = [
         ("FY24_ROLLING_ORIGIN", "2023-12-31", "2023-09-30", [(date(2024, 3, 31), 1), (date(2024, 6, 30), 2), (date(2024, 9, 30), 3), (date(2024, 12, 31), 4)]),
         ("FY25_PSEUDO_OOS", "2024-12-31", "2024-09-30", [(date(2025, 3, 31), 1), (date(2025, 6, 30), 2), (date(2025, 9, 30), 3), (date(2025, 12, 31), 4)]),
-        ("FY26_9P3_ROLLING", "2026-11-06", "2026-09-30", [(date(2026, 12, 31), 4)]),
+        ("FY26_9P3_ROLLING", CURRENT_CUTOFF_DATE, CURRENT_MAX_PERIOD, [(date(2026, 12, 31), 4)]),
     ]
 
     fcst_rows: list[dict[str, object]] = []
@@ -374,7 +375,7 @@ def build_ifrs_workbook(entity_id: str, db_path: Path | str = DB_PATH) -> tuple[
     """Build 6-tab live-formula LibreOffice-recalculated Excel workbook for HSBC or STAN."""
     hist = _load_ifrs_actuals(entity_id, "2026-09-30", db_path)
     macro_q24 = _load_ifrs_macro("2024-12-31", "2024-12-31", db_path)
-    macro_q26 = _load_ifrs_macro("2026-11-06", "2026-09-30", db_path)
+    macro_q26 = _load_ifrs_macro(CURRENT_CUTOFF_DATE, CURRENT_MAX_PERIOD, db_path)
 
     pos_25 = hist[hist["period_end"].astype(str).str[:10] <= "2024-09-30"]
     pos_25_pcl = pos_25.loc[pos_25["PCL"] > 0, "PCL"]
@@ -437,8 +438,8 @@ def build_ifrs_workbook(entity_id: str, db_path: Path | str = DB_PATH) -> tuple[
         ("REP_NET_INC", "Reported Profit for the Period (IR Data Pack)", "input", FMT_CCY),
         ("MAC_DFF_V24", "ALFRED DFF (2024-12-31 Vintage, %)", "macro24_dff", FMT_DEC),
         ("MAC_UNRATE_V24", "ALFRED UNRATE (2024-12-31 Vintage, %)", "macro24_unrate", FMT_DEC),
-        ("MAC_DFF", "ALFRED DFF (2026-11-06 Vintage, %)", "macro26_dff", FMT_DEC),
-        ("MAC_UNRATE", "ALFRED UNRATE (2026-11-06 Vintage, %)", "macro26_unrate", FMT_DEC),
+        ("MAC_DFF", f"ALFRED DFF ({CURRENT_CUTOFF_DATE} Vintage, %)", "macro26_dff", FMT_DEC),
+        ("MAC_UNRATE", f"ALFRED UNRATE ({CURRENT_CUTOFF_DATE} Vintage, %)", "macro26_unrate", FMT_DEC),
     ]
     h_row = {m: 5 + i for i, (m, *_r) in enumerate(h_specs)}
     m24_by = {str(r.qtr)[:7]: r for r in macro_q24.itertuples(index=False)}

@@ -24,9 +24,10 @@ import openpyxl
 
 warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import INGEST_MAX_PERIOD
 from src.parse_ifrs_datapack import CSV_COLUMNS, IFRS_DIR, MIN_PERIOD, RAW_DIR
 
-MAX_PERIOD = "2026-09-30"
+MAX_PERIOD = INGEST_MAX_PERIOD
 TOL_M = 1.5
 
 BCS_PACKS = [

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import date
 from pathlib import Path
 
 import duckdb
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import CURRENT_CUTOFF_DATE
 
 DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
 GAAP_TOLERANCE_M = 0.05
@@ -48,12 +52,12 @@ def test_fy26_rolling_only_forecasts_q4(entity_id: str) -> None:
             [entity_id],
         ).fetchall()
         max_pit_filing = con.execute(
-            "SELECT MAX(filing_date) FROM v_pit_2026_11_06 WHERE entity_id = ?;",
+            "SELECT MAX(filing_date) FROM v_pit_latest WHERE entity_id = ?;",
             [entity_id],
         ).fetchone()[0]
 
-    assert rows == [(date(2026, 12, 31), date(2026, 11, 6))]
-    assert max_pit_filing <= date(2026, 11, 6)
+    assert rows == [(date(2026, 12, 31), date.fromisoformat(CURRENT_CUTOFF_DATE))]
+    assert max_pit_filing <= date.fromisoformat(CURRENT_CUTOFF_DATE)
 
 
 def test_forecast_runs_gaap_identities_and_monotonic_stress() -> None:
@@ -193,7 +197,7 @@ def test_variance_bridge_reconciles_to_net_income(entity_id: str) -> None:
             ),
             act_ni AS (
                 SELECT period_end, value_usd_m AS act_ni
-                FROM v_pit_2026_11_06
+                FROM v_pit_latest
                 WHERE entity_id = ?
                   AND segment = 'CONSOLIDATED'
                   AND fiscal_year = 2025

@@ -18,6 +18,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import CURRENT_CUTOFF_DATE, CURRENT_MAX_PERIOD
 from src.db import DB_PATH, get_connection
 from src.model_engine import ENTITIES, SCENARIOS, _load_pit_core_actuals
 
@@ -143,12 +144,12 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH, entity_id: str = "JPM")
     """Query historical actuals, significant items, and ALFRED macro series for an entity."""
     with get_connection(db_path) as con:
         hist_df = con.execute(
-            """
+            f"""
             SELECT period_end, fiscal_year, fiscal_quarter, metric_id, value_usd_m
             FROM raw_sec_line_items
             WHERE entity_id = ?
               AND segment = 'CONSOLIDATED'
-              AND filing_date <= DATE '2026-11-06'
+              AND filing_date <= DATE '{CURRENT_CUTOFF_DATE}'
             QUALIFY ROW_NUMBER() OVER (
                 PARTITION BY entity_id, metric_id, segment, period_end
                 ORDER BY filing_date DESC
@@ -175,10 +176,10 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH, entity_id: str = "JPM")
         ).df()
 
         sig_df = con.execute(
-            """
+            f"""
             SELECT period_end, metric_id, SUM(amount_usd_m) AS sig_m
             FROM significant_items
-            WHERE entity_id = ? AND filing_date <= DATE '2026-11-06'
+            WHERE entity_id = ? AND filing_date <= DATE '{CURRENT_CUTOFF_DATE}'
             GROUP BY period_end, metric_id;
             """,
             [entity_id],
@@ -216,12 +217,12 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH, entity_id: str = "JPM")
         ).df()
 
         macro_q26 = con.execute(
-            """
+            f"""
             WITH latest_v AS (
                 SELECT series_id, obs_date, value
                 FROM raw_fred_macro
-                WHERE release_date <= DATE '2026-11-06'
-                  AND obs_date <= DATE '2026-09-30'
+                WHERE release_date <= DATE '{CURRENT_CUTOFF_DATE}'
+                  AND obs_date <= DATE '{CURRENT_MAX_PERIOD}'
                 QUALIFY ROW_NUMBER() OVER (
                     PARTITION BY series_id, obs_date ORDER BY release_date DESC
                 ) = 1
@@ -293,7 +294,7 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH, entity_id: str = "JPM")
         "macro_q26": macro_q26,
         "naive_fy25": dict(zip(naive_fy25["metric_id"], naive_fy25["naive_m"])),
         "median_pos_pcl_25": _median_pos_pcl("2024-12-31"),
-        "median_pos_pcl_26": _median_pos_pcl("2026-11-06"),
+        "median_pos_pcl_26": _median_pos_pcl(CURRENT_CUTOFF_DATE),
     }
 
 
@@ -382,8 +383,8 @@ def _build_historical_tab(
         # ALFRED Macro Quarterly Anchors (Blue inputs, vintage-isolated)
         ("MAC_DFF_V24", "ALFRED DFF (2024-12-31 Vintage, %)", "macro24_dff", FMT_DEC),
         ("MAC_UNRATE_V24", "ALFRED UNRATE (2024-12-31 Vintage, %)", "macro24_unrate", FMT_DEC),
-        ("MAC_DFF", "ALFRED DFF (2026-11-06 Vintage, %)", "macro26_dff", FMT_DEC),
-        ("MAC_UNRATE", "ALFRED UNRATE (2026-11-06 Vintage, %)", "macro26_unrate", FMT_DEC),
+        ("MAC_DFF", f"ALFRED DFF ({CURRENT_CUTOFF_DATE} Vintage, %)", "macro26_dff", FMT_DEC),
+        ("MAC_UNRATE", f"ALFRED UNRATE ({CURRENT_CUTOFF_DATE} Vintage, %)", "macro26_unrate", FMT_DEC),
         # PiT-isolated 2024-12-31 Core P&L (prevents post-2024 restatement leakage into FY25_PSEUDO_OOS)
         ("CORE_NII_V24", "Core NII (2024-12-31 PiT)", "v24_NII", FMT_CCY),
         ("CORE_NIR_V24", "Core NIR (2024-12-31 PiT)", "v24_NIR", FMT_CCY),

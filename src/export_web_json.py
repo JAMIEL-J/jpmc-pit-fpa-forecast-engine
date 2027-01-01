@@ -69,7 +69,7 @@ def _build_bank_compare(con: object, generated_at: str) -> tuple[dict[str, objec
     q_rows = con.execute(
         """
         SELECT entity_id, accounting_std, reporting_ccy, period_end, metric_id, value_usd_m
-        FROM v_pit_2026_11_06
+        FROM v_pit_latest
         WHERE segment = 'CONSOLIDATED'
           AND period_end >= DATE '2022-03-31'
         ORDER BY entity_id, period_end, metric_id;
@@ -127,7 +127,7 @@ def _build_bank_compare(con: object, generated_at: str) -> tuple[dict[str, objec
         ),
         act AS (
             SELECT entity_id, fiscal_year, SUM(value_usd_m) AS act_ni
-            FROM v_pit_2026_11_06
+            FROM v_pit_latest
             WHERE segment = 'CONSOLIDATED' AND metric_id = 'NET_INC' AND fiscal_year IN (2024, 2025)
             GROUP BY entity_id, fiscal_year
         )
@@ -348,7 +348,7 @@ def export_all(
                     SUM(CASE WHEN metric_id = 'NIE' THEN value_usd_m END) AS nie,
                     SUM(CASE WHEN metric_id = 'NIE_COMP' THEN value_usd_m END) AS nie_comp,
                     SUM(CASE WHEN metric_id = 'PCL' THEN value_usd_m END) AS pcl
-                FROM v_pit_2026_11_06
+                FROM v_pit_latest
                 WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025
                 GROUP BY entity_id;
                 """
@@ -401,7 +401,7 @@ def export_all(
             ),
             act AS (
                 SELECT entity_id, fiscal_year, SUM(value_usd_m) AS act_ni
-                FROM v_pit_2026_11_06
+                FROM v_pit_latest
                 WHERE segment = 'CONSOLIDATED' AND metric_id = 'NET_INC' AND fiscal_year IN (2024, 2025)
                 GROUP BY entity_id, fiscal_year
             )

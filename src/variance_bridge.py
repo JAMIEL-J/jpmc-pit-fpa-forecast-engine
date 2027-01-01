@@ -8,6 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import CURRENT_CUTOFF_DATE
 from src.db import DB_PATH, get_connection, init_db
 from src.model_engine import _load_pit_core_actuals
 
@@ -66,7 +67,7 @@ def build_variance_bridge(
         rep_df = con.execute(
             """
             SELECT period_end, metric_id, value_usd_m AS actual_usd_m
-            FROM v_pit_2026_11_06
+            FROM v_pit_latest
             WHERE entity_id = ?
               AND segment = 'CONSOLIDATED'
               AND fiscal_year = 2025;
@@ -74,7 +75,7 @@ def build_variance_bridge(
             [entity_id],
         ).df()
 
-    core_all = _load_pit_core_actuals("2026-11-06", db_path, entity_id=entity_id)
+    core_all = _load_pit_core_actuals(CURRENT_CUTOFF_DATE, db_path, entity_id=entity_id)
     core_25 = core_all[core_all["fiscal_year"] == 2025].set_index("period_end")
 
     fcst_piv = fcst_df.pivot(
@@ -171,7 +172,7 @@ if __name__ == "__main__":
                     SUM(CASE WHEN metric_id = 'NIE_COMP' THEN value_usd_m END) AS act_comp,
                     SUM(CASE WHEN metric_id = 'PCL' THEN value_usd_m END) AS act_pcl,
                     SUM(CASE WHEN metric_id = 'NET_INC' THEN value_usd_m END) AS act_ni
-                FROM v_pit_2026_11_06
+                FROM v_pit_latest
                 WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025
                 GROUP BY entity_id
             ),
@@ -189,7 +190,7 @@ if __name__ == "__main__":
             ),
             act24 AS (
                 SELECT entity_id, SUM(value_usd_m) AS act_ni24
-                FROM v_pit_2026_11_06
+                FROM v_pit_latest
                 WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2024 AND metric_id = 'NET_INC'
                 GROUP BY entity_id
             ),

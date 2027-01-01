@@ -27,6 +27,7 @@ import requests
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import INGEST_MAX_PERIOD
 from src.db import DB_PATH, get_connection, init_db
 from src.ingest_sec import _filing_index_url, _get_sec_headers
 
@@ -41,9 +42,9 @@ US_BS_CIKS: dict[str, str] = {
 
 QUARTERS = [
     f"{y}-{m}"
-    for y in range(2022, 2027)
+    for y in range(2022, int(INGEST_MAX_PERIOD[:4]) + 1)
     for m in ("03-31", "06-30", "09-30", "12-31")
-    if f"{y}-{m}" <= "2026-09-30"
+    if f"{y}-{m}" <= INGEST_MAX_PERIOD
 ]
 QSET = set(QUARTERS)
 ALLOWED_FORMS = {"10-Q", "10-K", "10-Q/A", "10-K/A"}
@@ -408,12 +409,14 @@ def ingest_us_balance_sheets(db_path: Path | str = DB_PATH) -> None:
             if key not in by_mid_period:
                 by_mid_period[key] = r
 
-        # Store explicit NULL CET1_RATIO rows for all 19 quarters (not cleanly tagged in companyfacts)
+        # Store explicit NULL CET1_RATIO rows ONLY for filed quarters with TOTAL_ASSETS
         for p_end in QUARTERS:
-            dt = datetime.strptime(p_end, "%Y-%m-%d")
             ref_row = by_mid_period.get(("TOTAL_ASSETS", p_end))
-            fdate = str(ref_row["filing_date"]) if ref_row else p_end
-            surl = str(ref_row["source_url"]) if ref_row else f"https://www.sec.gov/edgar/browse/?CIK={cik}"
+            if not ref_row:
+                continue
+            dt = datetime.strptime(p_end, "%Y-%m-%d")
+            fdate = str(ref_row["filing_date"])
+            surl = str(ref_row["source_url"])
             by_mid_period[("CET1_RATIO", p_end)] = {
                 "entity_id": eid,
                 "accounting_std": "US_GAAP",

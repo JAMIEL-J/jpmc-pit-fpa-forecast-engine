@@ -19,11 +19,12 @@ import requests
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import INGEST_MAX_PERIOD
 from src.ingest_sec import _filing_index_url, _get_sec_headers
 from src.parse_ifrs_datapack import CSV_COLUMNS, IFRS_DIR, MIN_PERIOD
 
 LYG_CIK = "0001160106"
-MAX_PERIOD = "2026-09-30"
+MAX_PERIOD = INGEST_MAX_PERIOD
 TOL_M = 1.5
 BS_TOL_M = 5.0
 

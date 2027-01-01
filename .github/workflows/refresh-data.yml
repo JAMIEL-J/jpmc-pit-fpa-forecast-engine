@@ -100,11 +100,16 @@ jobs:
         run: |
           git checkout -- data/ output/ web/public/data/
           echo "Working tree restored; skipping commit and webhook."
-      - name: Send webhook alert when new data was committed
-        if: steps.check_diff.outputs.DATA_CHANGED == 'true' && env.DISCORD_WEBHOOK_URL != ''
+      - name: Check next-quarter release readiness (read-only)
+        id: check_ready
+        run: python src/check_cutoff_ready.py
+      - name: Send webhook alert when new data was committed or next quarter ready
+        if: (steps.check_diff.outputs.DATA_CHANGED == 'true' || steps.check_ready.outputs.NEXT_Q_READY == 'true') && env.DISCORD_WEBHOOK_URL != ''
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          NEXT_Q_SUMMARY: ${{ steps.check_ready.outputs.NEXT_Q_SUMMARY }}
         run: |
+          MSG="Vintageline weekly refresh: ${NEXT_Q_SUMMARY}"
           curl -sS -X POST -H "Content-Type: application/json" \
-            -d '{"content":"Vintageline: new quarterly filing data ingested and rebuilt on main."}' \
+            -d "{\"content\":\"${MSG}\"}" \
             "$DISCORD_WEBHOOK_URL"

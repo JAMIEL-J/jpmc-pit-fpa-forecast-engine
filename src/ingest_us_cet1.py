@@ -27,11 +27,12 @@ import requests
 from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import INGEST_MAX_PERIOD
 from src.db import DB_PATH, get_connection
 from src.ingest_sec import _filing_index_url, _get_sec_headers
 
 MIN_PERIOD = "2022-03-31"
-MAX_PERIOD = "2026-09-30"
+MAX_PERIOD = INGEST_MAX_PERIOD
 CET1_MIN, CET1_MAX = 0.07, 0.25
 
 US_CIKS = {

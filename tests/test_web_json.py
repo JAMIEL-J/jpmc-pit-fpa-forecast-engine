@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import duckdb
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import EXPECTED_QUARTERS
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DATA_DIR = ROOT / "web" / "public" / "data"
@@ -52,14 +56,14 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
     assert {i["entity_id"] for i in sig_data["items"]} >= REQUIRED_ENTITIES
     assert {b["entity_id"] for b in cmp_data["banks"]} >= REQUIRED_ENTITIES | {"HSBC", "STAN", "BCS", "NWG", "LYG"}
     for b in cmp_data["banks"]:
-        assert len(b["quarterly"]) == 19, f"{b['entity_id']} expected 19 quarters in bank_compare.json"
+        assert len(b["quarterly"]) == EXPECTED_QUARTERS, f"{b['entity_id']} expected {EXPECTED_QUARTERS} quarters in bank_compare.json"
 
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         db_rev = dict(
             con.execute(
                 """
                 SELECT entity_id, SUM(value_usd_m)
-                FROM v_pit_2026_11_06
+                FROM v_pit_latest
                 WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025 AND metric_id = 'NET_REV'
                 GROUP BY entity_id;
                 """
@@ -69,7 +73,7 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
             con.execute(
                 """
                 SELECT entity_id, SUM(value_usd_m)
-                FROM v_pit_2026_11_06
+                FROM v_pit_latest
                 WHERE segment = 'CONSOLIDATED' AND fiscal_year = 2025 AND metric_id = 'NET_INC'
                 GROUP BY entity_id;
                 """

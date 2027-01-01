@@ -100,7 +100,8 @@ def _parse_hsbc_bs_pack(xlsx_path: Path, filing_date: str, source_url: str) -> d
     out: dict[tuple[str, str], dict[str, object]] = {}
     for c_idx, val in enumerate(header_row):
         p_end = _parse_any_date(val)
-        if not p_end or p_end < MIN_PERIOD or p_end > "2026-09-30":
+        from src.config import INGEST_MAX_PERIOD
+        if not p_end or p_end < MIN_PERIOD or p_end > INGEST_MAX_PERIOD:
             continue
         dt = datetime.strptime(p_end, "%Y-%m-%d")
         fy, fq = dt.year, (dt.month - 1) // 3 + 1

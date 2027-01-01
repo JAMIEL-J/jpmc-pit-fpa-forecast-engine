@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import duckdb
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.config import ALL_ENTITIES, EXPECTED_QUARTERS
+
 DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
-ALL_ENTITIES = ("JPM", "BAC", "C", "WFC", "GS", "MS", "HSBC", "STAN", "BCS", "NWG", "LYG")
 BS_TOL_M = 5.0
 
 
@@ -19,13 +22,13 @@ def test_balance_sheet_identity_and_assets_positive(entity_id: str) -> None:
         rows = con.execute(
             """
             SELECT period_end, metric_id, statement_type, value
-            FROM v_bs_pit_2026_11_06
+            FROM v_bs_pit_latest
             WHERE entity_id = ?;
             """,
             [entity_id],
         ).fetchall()
 
-    assert rows, f"[{entity_id}] No rows in v_bs_pit_2026_11_06"
+    assert rows, f"[{entity_id}] No rows in v_bs_pit_latest"
     by_p: dict[str, dict[str, float | None]] = {}
     for p_end, mid, stype, val in rows:
         expected_st = "CAPITAL" if mid == "CET1_RATIO" else "BALANCE_SHEET"
@@ -33,10 +36,10 @@ def test_balance_sheet_identity_and_assets_positive(entity_id: str) -> None:
         by_p.setdefault(str(p_end), {})[mid] = None if val is None else float(val)
 
     required_bs = ("TOTAL_ASSETS", "TOTAL_LIABILITIES", "TOTAL_EQUITY", "TOTAL_LOANS", "TOTAL_DEPOSITS", "CET1_RATIO")
-    assert len(by_p) == 19, f"[{entity_id}] expected 19 quarters, got {len(by_p)}"
+    assert len(by_p) == EXPECTED_QUARTERS, f"[{entity_id}] expected {EXPECTED_QUARTERS} quarters, got {len(by_p)}"
     for mid in required_bs:
         non_null = sum(1 for m in by_p.values() if m.get(mid) is not None)
-        assert non_null == 19, f"[{entity_id}] {mid} expected 19 non-null quarters, got {non_null}"
+        assert non_null == EXPECTED_QUARTERS, f"[{entity_id}] {mid} expected {EXPECTED_QUARTERS} non-null quarters, got {non_null}"
 
     for p_end, m in sorted(by_p.items()):
         a = m.get("TOTAL_ASSETS")
@@ -63,7 +66,7 @@ def test_balance_sheet_qoq_jumps_within_25pct() -> None:
             WITH bs AS (
                 SELECT entity_id, metric_id, period_end, value,
                        LAG(value) OVER (PARTITION BY entity_id, metric_id ORDER BY period_end) AS prev_v
-                FROM v_bs_pit_2026_11_06
+                FROM v_bs_pit_latest
                 WHERE metric_id IN ('TOTAL_ASSETS', 'TOTAL_LIABILITIES', 'TOTAL_EQUITY', 'TOTAL_LOANS', 'TOTAL_DEPOSITS')
             )
             SELECT entity_id, metric_id, period_end, prev_v, value,
