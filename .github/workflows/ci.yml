@@ -24,6 +24,7 @@ jobs:
           ruff check --select F821 src tests
           python src/model_engine.py
           python src/variance_bridge.py
+          python src/ifrs_pipeline.py
           python src/build_excel.py --entity ALL
           python src/export_excel_preview.py --entity ALL
           python src/export_web_json.py

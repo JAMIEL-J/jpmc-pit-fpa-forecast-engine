@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T06:13:19Z",
+  "generated_at_utc": "2027-01-01T06:24:29Z",
   "excluded_peers": [],
   "annual": [
     {
@@ -472,20 +472,6 @@
       "TAX_VAR": 342.8
     },
     {
-      "entity_id": "STAN",
-      "run_id": "FY25_PSEUDO_OOS",
-      "scenario": "BASE",
-      "period_end": "2025-03-31",
-      "total_bridge_m": 984.1,
-      "ASSOCIATES_JV_VAR": -44.5,
-      "NIE_VAR": 39.2,
-      "NII_VAR": 110.5,
-      "NIR_VAR": 1188.4,
-      "OTHER_IMPAIRMENT_VAR": 93.0,
-      "PCL_VAR": -94.1,
-      "TAX_VAR": -308.4
-    },
-    {
       "entity_id": "HSBC",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
@@ -498,34 +484,6 @@
       "OTHER_IMPAIRMENT_VAR": -0.0,
       "PCL_VAR": -263.9,
       "TAX_VAR": 130.5
-    },
-    {
-      "entity_id": "STAN",
-      "run_id": "FY25_PSEUDO_OOS",
-      "scenario": "BASE",
-      "period_end": "2025-06-30",
-      "total_bridge_m": 1283.2,
-      "ASSOCIATES_JV_VAR": 30.5,
-      "NIE_VAR": -115.8,
-      "NII_VAR": 15.5,
-      "NIR_VAR": 1640.8,
-      "OTHER_IMPAIRMENT_VAR": 104.0,
-      "PCL_VAR": 3.9,
-      "TAX_VAR": -395.7
-    },
-    {
-      "entity_id": "STAN",
-      "run_id": "FY25_PSEUDO_OOS",
-      "scenario": "BASE",
-      "period_end": "2025-09-30",
-      "total_bridge_m": 768.1,
-      "ASSOCIATES_JV_VAR": -36.5,
-      "NIE_VAR": -58.8,
-      "NII_VAR": 50.5,
-      "NIR_VAR": 1083.3,
-      "OTHER_IMPAIRMENT_VAR": 86.0,
-      "PCL_VAR": -65.1,
-      "TAX_VAR": -291.4
     },
     {
       "entity_id": "HSBC",
@@ -554,6 +512,48 @@
       "OTHER_IMPAIRMENT_VAR": -0.0,
       "PCL_VAR": -99.9,
       "TAX_VAR": -506.2
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-03-31",
+      "total_bridge_m": 984.1,
+      "ASSOCIATES_JV_VAR": -44.5,
+      "NIE_VAR": 39.2,
+      "NII_VAR": 110.5,
+      "NIR_VAR": 1188.4,
+      "OTHER_IMPAIRMENT_VAR": 93.0,
+      "PCL_VAR": -94.1,
+      "TAX_VAR": -308.4
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-06-30",
+      "total_bridge_m": 1283.2,
+      "ASSOCIATES_JV_VAR": 30.5,
+      "NIE_VAR": -115.8,
+      "NII_VAR": 15.5,
+      "NIR_VAR": 1640.8,
+      "OTHER_IMPAIRMENT_VAR": 104.0,
+      "PCL_VAR": 3.9,
+      "TAX_VAR": -395.7
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-09-30",
+      "total_bridge_m": 768.1,
+      "ASSOCIATES_JV_VAR": -36.5,
+      "NIE_VAR": -58.8,
+      "NII_VAR": 50.5,
+      "NIR_VAR": 1083.3,
+      "OTHER_IMPAIRMENT_VAR": 86.0,
+      "PCL_VAR": -65.1,
+      "TAX_VAR": -291.4
     },
     {
       "entity_id": "STAN",

@@ -134,7 +134,7 @@ def export_all(
             JOIN bench b USING (entity_id, run_id)
             JOIN act a ON a.entity_id = f.entity_id
                 AND a.fiscal_year = (CASE f.run_id WHEN 'FY24_ROLLING_ORIGIN' THEN 2024 ELSE 2025 END)
-            ORDER BY fy, CASE f.entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END;
+            ORDER BY fy, CASE f.entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END, f.entity_id;
             """
         ).fetchall()
 
@@ -162,7 +162,7 @@ def export_all(
             """
             SELECT entity_id, run_id, scenario, period_end, component, net_inc_impact_m
             FROM variance_bridge
-            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END, period_end, component;
+            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END, entity_id, period_end, component;
             """
         ).fetchall()
 
@@ -210,7 +210,7 @@ def export_all(
             """
             SELECT entity_id, period_end, metric_id, item_name, amount_usd_m, filing_date, source_url
             FROM significant_items
-            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END, period_end, metric_id;
+            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END, entity_id, period_end, metric_id;
             """
         ).fetchall()
         sig_items = [
