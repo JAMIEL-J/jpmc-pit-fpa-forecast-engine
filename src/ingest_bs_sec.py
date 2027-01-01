@@ -84,7 +84,7 @@ EQUITY_ORDER_OVERRIDE: dict[str, list[str]] = {
 
 
 def _headers() -> dict[str, str]:
-    ua = os.environ.get("SEC_USER_AGENT", "JAMIEL-J shamildesignstudio@gmail.com")
+    ua = os.environ.get("SEC_USER_AGENT", "").strip() or "JAMIEL-J shamildesignstudio@gmail.com"
     return {"User-Agent": ua}
 
 
