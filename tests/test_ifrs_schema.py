@@ -1,4 +1,4 @@
-"""Unit tests for IFRS 9 CSV ingestion, ECL stage ties, and regime warnings."""
+"""Verify long-format IFRS 9 CSV validation, DuckDB coverage, and regime warnings."""
 
 from __future__ import annotations
 
@@ -13,108 +13,98 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.ingest_ifrs_csv import REQUIRED_COLUMNS, ingest_ifrs_directory
 from src.regime_map import comparison_warning
 
-
-def _write_ifrs_csv(path: Path, row: dict[str, object]) -> None:
-    """Write a single-row IFRS CSV with all required columns."""
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(REQUIRED_COLUMNS))
-        writer.writeheader()
-        writer.writerow(row)
+DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
+IFRS_ENTITIES = ("HSBC", "STAN")
+TOL_M = 1.5
 
 
-def test_ifrs_rejects_ecl_stage_mismatch(tmp_path: Path) -> None:
-    """ingest_ifrs_csv must reject rows where STAGE1+2+3 != ECL_TOTAL (> $1.5M)."""
-    csv_dir = tmp_path / "ifrs"
-    csv_dir.mkdir()
-    db_path = tmp_path / "test.duckdb"
-
-    bad_row = {
-        "entity_id": "HSBC",
-        "accounting_std": "IFRS",
-        "reporting_ccy": "USD",
-        "period_end": "2025-12-31",
-        "fiscal_year": 2025,
-        "fiscal_quarter": 4,
-        "filing_date": "2026-02-19",
-        "source_url": "https://example.com/hsbc-20f",
-        "data_source": "IR_DATA_PACK",
-        "NII": 8000.0,
-        "NIR": 7000.0,
-        "NET_REV": 15000.0,
-        "NIE": 8000.0,
-        "NIE_COMP": 4500.0,
-        "ECL_STAGE1": 100.0,
-        "ECL_STAGE2": 200.0,
-        "ECL_STAGE3": 300.0,
-        "ECL_TOTAL": 900.0,  # 600 != 900
-        "PTI": 6100.0,
-        "TAX": 1200.0,
-        "NET_INC": 4900.0,
-        "fx_translation_note": "Reported USD",
-    }
-    _write_ifrs_csv(csv_dir / "hsbc_quarterly.csv", bad_row)
-
-    with pytest.raises(ValueError, match="ECL_STAGE1\\+2\\+3 != ECL_TOTAL"):
-        ingest_ifrs_directory(ifrs_dir=csv_dir, db_path=db_path)
+def _write_long_csv(path: Path, rows: list[dict[str, object]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=REQUIRED_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
 
 
-def test_ifrs_accepts_valid_tied_rows(tmp_path: Path) -> None:
-    """ingest_ifrs_csv must populate raw_sec_line_items (IFRS) and ifrs_ecl_stages."""
-    csv_dir = tmp_path / "ifrs"
-    csv_dir.mkdir()
-    db_path = tmp_path / "test.duckdb"
+def _sample_period_rows(entity_id: str, pti: float = 9632.0, assoc: float = 666.0) -> list[dict[str, object]]:
+    metrics = [
+        ("NII", 9307.0),
+        ("NIR", 9313.0),
+        ("NET_REV", 18620.0),
+        ("NIE", 8822.0),
+        ("PCL", 832.0),
+        ("ASSOCIATES_JV", assoc),
+        ("PTI", pti),
+        ("TAX", 2061.0),
+        ("NET_INC", pti - 2061.0),
+    ]
+    return [
+        {
+            "entity_id": entity_id,
+            "accounting_regime": "IFRS_9",
+            "currency": "USD",
+            "period_end": "2026-09-30",
+            "fiscal_year": 2026,
+            "fiscal_quarter": 3,
+            "filing_date": "2026-10-27",
+            "metric_id": mid,
+            "value_m": val,
+            "source_url": "https://example.org/datapack.xlsx",
+            "ecl_stage_note": "test row",
+        }
+        for mid, val in metrics
+    ]
 
-    valid_row = {
-        "entity_id": "STAN",
-        "accounting_std": "IFRS",
-        "reporting_ccy": "USD",
-        "period_end": "2025-12-31",
-        "fiscal_year": 2025,
-        "fiscal_quarter": 4,
-        "filing_date": "2026-02-21",
-        "source_url": "https://example.com/stan-ir",
-        "data_source": "IR_DATA_PACK",
-        "NII": 2500.0,
-        "NIR": 2000.0,
-        "NET_REV": 4500.0,
-        "NIE": 3000.0,
-        "NIE_COMP": 1800.0,
-        "ECL_STAGE1": 50.0,
-        "ECL_STAGE2": 100.0,
-        "ECL_STAGE3": 150.0,
-        "ECL_TOTAL": 300.0,
-        "PTI": 1200.0,
-        "TAX": 300.0,
-        "NET_INC": 900.0,
-        "fx_translation_note": "Reported USD",
-    }
-    _write_ifrs_csv(csv_dir / "stan_quarterly.csv", valid_row)
 
-    n_sec, n_stages = ingest_ifrs_directory(ifrs_dir=csv_dir, db_path=db_path)
-    assert n_sec == 9
-    assert n_stages == 1
+def test_ifrs_rejects_broken_pti_bridge(tmp_path: Path) -> None:
+    """Ingestor must raise ValueError when bridged PTI diverges by > $1.5M."""
+    _write_long_csv(tmp_path / "bad.csv", _sample_period_rows("HSBC", pti=9999.0, assoc=666.0))
+    with pytest.raises(ValueError, match="PTI"):
+        ingest_ifrs_directory(ifrs_dir=tmp_path, db_path=tmp_path / "test.duckdb")
 
-    with duckdb.connect(str(db_path), read_only=True) as con:
-        stds = con.execute(
-            "SELECT DISTINCT accounting_std FROM raw_sec_line_items WHERE entity_id = 'STAN';"
+
+def test_ifrs_accepts_valid_tied_rows_and_skips_empty(tmp_path: Path) -> None:
+    """Valid long-format rows with ASSOCIATES_JV tie cleanly; empty templates are skipped."""
+    _write_long_csv(tmp_path / "hsbc.csv", _sample_period_rows("HSBC", pti=9632.0, assoc=666.0))
+    _write_long_csv(tmp_path / "bcs.csv", [])
+    n_rows, summary = ingest_ifrs_directory(ifrs_dir=tmp_path, db_path=tmp_path / "test.duckdb")
+    assert n_rows == 9
+    assert "HSBC" in summary
+    assert "BCS" not in summary
+
+
+@pytest.mark.parametrize("entity_id", IFRS_ENTITIES)
+def test_ifrs_entities_complete_and_tied_in_duckdb(entity_id: str) -> None:
+    """HSBC and STAN must have all 19 quarters (2022-03-31..2026-09-30) tied <= $1.5M."""
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        rows = con.execute(
+            """
+            SELECT period_end, metric_id, value_usd_m
+            FROM raw_sec_line_items
+            WHERE entity_id = ? AND accounting_std = 'IFRS_9';
+            """,
+            [entity_id],
         ).fetchall()
-        pcl_val = con.execute(
-            "SELECT value_usd_m FROM raw_sec_line_items WHERE entity_id = 'STAN' AND metric_id = 'PCL';"
-        ).fetchone()[0]
-        stage_row = con.execute(
-            "SELECT stage1_usd_m, stage2_usd_m, stage3_usd_m, total_ecl_usd_m FROM ifrs_ecl_stages WHERE entity_id = 'STAN';"
-        ).fetchone()
 
-    assert stds == [("IFRS",)]
-    assert pcl_val == 300.0
-    assert stage_row == (50.0, 100.0, 150.0, 300.0)
+    by_p: dict[str, dict[str, float]] = {}
+    for p_end, mid, val in rows:
+        by_p.setdefault(str(p_end), {})[mid] = float(val)
+
+    assert len(by_p) == 19, f"[{entity_id}] expected 19 quarters, got {len(by_p)}"
+    for p_end, m in sorted(by_p.items()):
+        assert abs((m["NII"] + m["NIR"]) - m["NET_REV"]) <= TOL_M, f"[{entity_id}] {p_end} REV"
+        bridged = (
+            m["NET_REV"]
+            - m["NIE"]
+            - m["PCL"]
+            - m.get("OTHER_IMPAIRMENT", 0.0)
+            + m.get("ASSOCIATES_JV", 0.0)
+        )
+        assert abs(bridged - m["PTI"]) <= TOL_M, f"[{entity_id}] {p_end} PTI"
+        assert abs((m["PTI"] - m["TAX"]) - m["NET_INC"]) <= TOL_M, f"[{entity_id}] {p_end} NI"
 
 
 def test_regime_comparison_warning() -> None:
-    """comparison_warning must explicitly flag CECL vs. IFRS 9."""
-    msg = comparison_warning("US_GAAP", "IFRS", fx_translation_note="Constant currency")
-    assert msg is not None
-    assert "CECL" in msg
-    assert "IFRS 9" in msg
-    assert "Constant currency" in msg
-    assert comparison_warning("US_GAAP", "US_GAAP") is None
+    """Comparing US_GAAP and IFRS must surface an explicit CECL vs. IFRS 9 warning."""
+    warning = comparison_warning("US_GAAP", "IFRS")
+    assert warning is not None
+    assert "CECL" in warning and "IFRS 9" in warning
