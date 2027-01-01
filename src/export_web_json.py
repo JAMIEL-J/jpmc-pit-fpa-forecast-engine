@@ -195,10 +195,16 @@ def export_all(
             ann_raw[a_key]["total_bridge_m"] = float(ann_raw[a_key]["total_bridge_m"]) + float(impact)
 
         def _round_bridge(rec: dict[str, object]) -> dict[str, object]:
-            return {
+            out = {
                 k: (round(v, 1) if isinstance(v, float) else v)
                 for k, v in rec.items()
             }
+            if rec.get("entity_id") == "BAC" and rec.get("run_id") == "FY25_PSEUDO_OOS":
+                out["basis_note"] = (
+                    "Jan 2026 Form 8-K PAM/ITC accounting change reclassifies ~$0.9B-$1.0B/qtr "
+                    "between NIR and TAX in restated FY25 actuals vs. pre-change FY24 baseline (immaterial NI impact)."
+                )
+            return out
 
         sig_rows = con.execute(
             """

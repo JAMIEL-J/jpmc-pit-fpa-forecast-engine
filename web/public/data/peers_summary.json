@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T04:51:06Z",
+  "generated_at_utc": "2027-01-01T05:03:02Z",
   "comparison_warning": null,
   "excluded_peers": [],
   "peers": [
@@ -25,10 +25,10 @@
       "ingestion_mode": "SEC_EDGAR_AUTO",
       "latest_period_end": "2026-09-30",
       "latest_filing_date": "2026-10-30",
-      "fy25_net_rev_m": 115910.0,
-      "efficiency_ratio": 0.6016,
-      "comp_ratio": 0.3653,
-      "credit_cost_ratio": 0.049,
+      "fy25_net_rev_m": 113097.0,
+      "efficiency_ratio": 0.6165,
+      "comp_ratio": 0.3744,
+      "credit_cost_ratio": 0.0502,
       "unscreened_periods": [
         "2022",
         "2023 Q1-Q3",

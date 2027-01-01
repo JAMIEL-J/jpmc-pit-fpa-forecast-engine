@@ -50,7 +50,7 @@ export function BacktestSection({
   sigItems,
   selectedEntity,
 }: BacktestSectionProps) {
-  const [cutoff, setCutoff] = useState<CutoffFilter>('ALL');
+  const [cutoff, setCutoff] = useState<CutoffFilter>('FY25_PSEUDO_OOS');
 
   const filteredRecords = useMemo(() => {
     if (!leaderboard) return [];
@@ -117,65 +117,88 @@ export function BacktestSection({
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="border-b border-[#EAEAEA] bg-[#FBFBFA] text-[11px] font-medium uppercase tracking-[0.04em] text-[#787774]">
-                <th className="px-4 py-3">Entity</th>
-                <th className="px-3 py-3">Run ID</th>
-                <th className="px-3 py-3">Cutoff</th>
-                <th className="px-3 py-3 text-right">BASE Core Fcst</th>
-                <th className="px-3 py-3 text-right">Naive 4Q</th>
-                <th className="px-3 py-3 text-right">Actual NI</th>
-                <th className="px-3 py-3 text-right">BASE Err %</th>
-                <th className="px-3 py-3 text-right">Naive Err %</th>
-                <th className="px-4 py-3 text-center">Outcome</th>
+              <tr className="border-b border-[#EAEAEA] bg-[#FBFBFA] text-[10px] font-medium uppercase tracking-[0.05em] text-[#787774]">
+                <th className="sticky left-0 z-10 bg-[#FBFBFA] px-4 py-2.5 whitespace-nowrap">
+                  Entity
+                </th>
+                <th className="px-3 py-2.5 whitespace-nowrap">Run ID</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">Cutoff</th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                  BASE Core Fcst
+                </th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                  Naive 4Q
+                </th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                  Actual NI
+                </th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                  BASE Err %
+                </th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">
+                  Naive Err %
+                </th>
+                <th className="px-4 py-2.5 text-center whitespace-nowrap">
+                  Outcome
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F0EFEA] text-[13px] tabular-nums">
-              {filteredRecords.map((rec) => (
-                <tr
-                  key={`${rec.entity_id}-${rec.run_id}`}
-                  className={
-                    rec.entity_id === selectedEntity
-                      ? 'bg-[#E1F3FE]/30'
-                      : 'hover:bg-[#FBFBFA]'
-                  }
-                >
-                  <td className="px-4 py-3 font-semibold text-[#111111]">
-                    {rec.entity_id}
-                  </td>
-                  <td className="px-3 py-3 text-[12px] text-[#787774]">
-                    {rec.run_id}
-                  </td>
-                  <td className="px-3 py-3 text-[12px] text-[#787774]">
-                    {rec.cutoff_date}
-                  </td>
-                  <td className="px-3 py-3 text-right font-medium text-[#111111]">
-                    {formatUsdM(rec.base_core_fcst_ni_m)}
-                  </td>
-                  <td className="px-3 py-3 text-right text-[#787774]">
-                    {formatUsdM(rec.naive_persistence_ni_m)}
-                  </td>
-                  <td className="px-3 py-3 text-right font-medium text-[#111111]">
-                    {formatUsdM(rec.reported_actual_ni_m)}
-                  </td>
-                  <td className="px-3 py-3 text-right text-[#2F3437]">
-                    {formatSignedPct(rec.base_err_pct)}
-                  </td>
-                  <td className="px-3 py-3 text-right text-[#787774]">
-                    {formatSignedPct(rec.naive_err_pct)}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    {rec.beat_naive ? (
-                      <span className="inline-block rounded-full bg-[#EDF3EC] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#346538]">
-                        BEAT NAIVE
-                      </span>
-                    ) : (
-                      <span className="inline-block rounded-full bg-[#FDEBEC] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#9F2F2D]">
-                        LOST TO NAIVE
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+            <tbody className="divide-y divide-[#F0EFEA] text-[12px] tabular-nums">
+              {filteredRecords.map((rec, idx) => {
+                const isSelected = rec.entity_id === selectedEntity;
+                const showRunDivider =
+                  cutoff === 'ALL' &&
+                  idx > 0 &&
+                  filteredRecords[idx - 1].run_id !== rec.run_id;
+                return (
+                  <tr
+                    key={`${rec.entity_id}-${rec.run_id}`}
+                    className={`${
+                      showRunDivider ? 'border-t-2 border-t-[#EAEAEA]' : ''
+                    } ${isSelected ? 'bg-[#E1F3FE]/40' : 'hover:bg-[#FBFBFA]'}`}
+                  >
+                    <td
+                      className={`sticky left-0 z-10 px-4 py-2 font-semibold text-[#111111] whitespace-nowrap ${
+                        isSelected ? 'bg-[#E1F3FE]/90' : 'bg-[#FFFFFF]'
+                      }`}
+                    >
+                      {rec.entity_id}
+                    </td>
+                    <td className="px-3 py-2 text-[#787774] whitespace-nowrap">
+                      {rec.run_id}
+                    </td>
+                    <td className="px-3 py-2 text-[#787774] whitespace-nowrap">
+                      {rec.cutoff_date}
+                    </td>
+                    <td className="px-3 py-2 text-right font-medium text-[#111111] whitespace-nowrap">
+                      {formatUsdM(rec.base_core_fcst_ni_m)}
+                    </td>
+                    <td className="px-3 py-2 text-right text-[#787774] whitespace-nowrap">
+                      {formatUsdM(rec.naive_persistence_ni_m)}
+                    </td>
+                    <td className="px-3 py-2 text-right font-medium text-[#111111] whitespace-nowrap">
+                      {formatUsdM(rec.reported_actual_ni_m)}
+                    </td>
+                    <td className="px-3 py-2 text-right text-[#2F3437] whitespace-nowrap">
+                      {formatSignedPct(rec.base_err_pct)}
+                    </td>
+                    <td className="px-3 py-2 text-right text-[#787774] whitespace-nowrap">
+                      {formatSignedPct(rec.naive_err_pct)}
+                    </td>
+                    <td className="px-4 py-2 text-center whitespace-nowrap">
+                      {rec.beat_naive ? (
+                        <span className="inline-block rounded-full bg-[#EDF3EC] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#346538]">
+                          BEAT NAIVE
+                        </span>
+                      ) : (
+                        <span className="inline-block rounded-full bg-[#FDEBEC] px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#9F2F2D]">
+                          LOST TO NAIVE
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

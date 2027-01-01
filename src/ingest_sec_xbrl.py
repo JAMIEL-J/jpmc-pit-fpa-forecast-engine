@@ -294,69 +294,67 @@ def _parse_income_statement_rhtm(
     if "in thousands" in header_title or "$ in thousands" in header_title:
         scale = 1.0 / 1000.0
 
-    # Build ordered (months, end_iso) list from the header rows (left-to-right).
-    # Note: SEC R*.htm date rows omit the label column (and any footnote column),
-    # whereas data rows prepend the label (and optional footnote) before the N values.
-    ordered_months: list[int] = []
-    ordered_dates: list[str] = []
+    # Expand colspans precisely for BOTH header rows so multi-column date spans
+    # (e.g., C 2023-09-30 10-Q where '9 Months Ended' dates have colspan=2) NEVER shift
+    # into 3 Months Ended columns.
+    months_by_col: dict[int, int] = {}
+    months_row_total = 0
+    date_cells: list[tuple[int, int, str]] = []  # (offset_in_date_row, span, end_iso)
+    date_row_total = 0
     header_end_idx = 0
 
     for r_i, (defref, row_cells) in enumerate(parser.rows[:5]):
         if defref:
             break
-        col_cursor = 0
-        row_has_months = False
-        row_has_dates = False
-        row_months: dict[int, int] = {}
-        row_dates: list[str] = []
-        for text, span in row_cells:
-            mm = _MONTHS_RE.search(text)
-            dd = _parse_date_label(text)
-            if mm:
-                row_has_months = True
-                for k in range(span):
-                    row_months[col_cursor + k] = int(mm.group(1))
-                col_cursor += span
-            elif dd:
-                row_has_dates = True
-                row_dates.append(dd)
-                col_cursor += span
-            elif row_has_months:
-                col_cursor += span
+        row_has_months = any(_MONTHS_RE.search(t) for t, _ in row_cells)
+        row_has_dates = any(_parse_date_label(t) for t, _ in row_cells)
+
         if row_has_months:
-            ordered_months = [row_months[i] for i in sorted(row_months)]
+            cursor = 0
+            for text, span in row_cells:
+                mm = _MONTHS_RE.search(text)
+                if mm:
+                    for k in range(span):
+                        months_by_col[cursor + k] = int(mm.group(1))
+                cursor += span
+            months_row_total = cursor
             header_end_idx = r_i + 1
         if row_has_dates:
-            ordered_dates = row_dates
+            cursor = 0
+            for text, span in row_cells:
+                dd = _parse_date_label(text)
+                if dd:
+                    date_cells.append((cursor, span, dd))
+                cursor += span
+            date_row_total = cursor
             header_end_idx = r_i + 1
 
-    # Infer default months for columns when a 10-K omits explicit "12 Months Ended"
-    col_specs: list[tuple[int, int, str]] = []
-    for idx, end_iso in enumerate(ordered_dates):
-        m_cnt = ordered_months[idx] if idx < len(ordered_months) else 12
-        col_specs.append((idx, m_cnt, end_iso))
-
-    n_cols = len(col_specs)
-    data_by_tag: dict[str, dict[tuple[int, str], float]] = {}
-    if n_cols == 0:
+    if not date_cells:
         return [], {}
 
+    # Date rows omit leading label/footnote columns; align relative to total header span.
+    leading_offset = max(0, months_row_total - date_row_total) if months_row_total else 1
+    col_specs: list[tuple[int, int, str]] = []
+    for d_off, _span, end_iso in date_cells:
+        abs_col = leading_offset + d_off
+        m_cnt = months_by_col.get(abs_col, 12)
+        col_specs.append((abs_col, m_cnt, end_iso))
+
+    data_by_tag: dict[str, dict[tuple[int, str], float]] = {}
     for defref, row_cells in parser.rows[header_end_idx:]:
         if not defref:
             continue
-        # Strip label cell (first cell) and align trailing n_cols value cells
+        # Keep label cell intact so physical indices match abs_col 1-for-1
         expanded: list[str] = []
-        for text, span in row_cells[1:]:
+        for text, span in row_cells:
             expanded.extend([text] * span)
-        if len(expanded) < n_cols:
-            continue
-        aligned = expanded[-n_cols:]
 
         vals: dict[tuple[int, str], float] = {}
-        for idx, m_cnt, end_iso in col_specs:
-            num = _parse_money(aligned[idx])
-            if num is not None:
-                vals[(m_cnt, end_iso)] = round(num * scale, 6)
+        for abs_col, m_cnt, end_iso in col_specs:
+            if abs_col < len(expanded):
+                num = _parse_money(expanded[abs_col])
+                if num is not None:
+                    vals[(m_cnt, end_iso)] = round(num * scale, 6)
         if vals:
             # Prefer first occurrence (main statement line) over duplicate footnote lines
             data_by_tag.setdefault(defref, vals)
@@ -433,19 +431,62 @@ def ingest_fallback_entity(
                 elif m_cnt == 12 and end_d.month == 12 and form in ("10-K", "10-K/A"):
                     fy_12m.append((mid, fy, end_iso, fdate, form, val_m))
 
-    # Derive Q4 = 12M - 9M (using latest 9M filed <= 10-K filing_date)
+    # Derive Q4 = 12M - 9M with accounting-basis splice guard (prevents mixing
+    # pre-PAM 9M with post-PAM FY, e.g., BAC Jan 2026 Form 8-K reclassification).
+    fy_latest_by_year: dict[int, list[tuple[str, float]]] = {}
+    for mid, fy, _end_iso, fdate, _form, val_fy in fy_12m:
+        fy_latest_by_year.setdefault((mid, fy), []).append((fdate, val_fy))
+
     for mid, fy, end_iso, fdate, form, val_fy in fy_12m:
         key = (mid, end_iso, fdate)
         if key in q_standalone:
             continue
-        cands_9m = [(fd, v) for fd, v in ytd_9m.get((mid, fy), []) if fd <= fdate]
+        all_9m = sorted(ytd_9m.get((mid, fy), []), key=lambda x: x[0])
+        cands_9m = [(fd, v) for fd, v in all_9m if fd <= fdate]
         if not cands_9m:
             continue
-        _, val_9m = max(cands_9m, key=lambda x: x[0])
+        best_9m_date, val_9m = cands_9m[-1]
+
+        # Check if an earlier 10-K reported a materially different FY value (basis change)
+        # without a restated 9M filed <= this 10-K's filing_date.
+        prior_fy = [(fd, v) for fd, v in fy_latest_by_year.get((mid, fy), []) if fd < fdate]
+        later_9m = [(fd, v) for fd, v in all_9m if fd > fdate and abs(v - val_9m) > 1.5]
         disp_name = METRIC_TAG_CANDIDATES[mid][1]
-        # Find source_url from the 10-K filing matching filing_date (comparative 10-K covers prior FYs)
         matching = [accn for _rd, fd, fm, accn in filings if fd == fdate and fm == form]
         src_url = _filing_index_url(cik, matching[0]) if matching else ""
+
+        if prior_fy and any(abs(val_fy - pv) > 1.5 for _fd, pv in prior_fy):
+            # Only derive comparative Q4 on the restated basis if a restated 9M was ALSO filed
+            # after the prior 10-K and <= this 10-K. Otherwise skip to avoid dumping the
+            # entire full-year reclassification into Q4.
+            last_prior_fy_date = max(fd for fd, _v in prior_fy)
+            if best_9m_date <= last_prior_fy_date:
+                continue
+
+        if later_9m:
+            # A later 10-Q restated 9M onto the new accounting basis (e.g., BAC 9M25 restated
+            # on 2026-10-30 after FY25 10-K filed 2026-02-25). Pair post-change FY25 with
+            # restated 9M25, stamped at the restated 10-Q filing_date for strict PiT honesty.
+            restated_9m_date, restated_9m_val = later_9m[-1]
+            r_match = [accn for _rd, fd, fm, accn in filings if fd == restated_9m_date]
+            r_url = _filing_index_url(cik, r_match[0]) if r_match else src_url
+            q_standalone[(mid, end_iso, restated_9m_date)] = {
+                "entity_id": entity_id,
+                "accounting_std": "US_GAAP",
+                "reporting_ccy": "USD",
+                "metric_id": mid,
+                "line_item_name": disp_name,
+                "segment": "CONSOLIDATED",
+                "period_end": end_iso,
+                "fiscal_year": fy,
+                "fiscal_quarter": 4,
+                "value_usd_m": round(val_fy - restated_9m_val, 6),
+                "filing_type": form,
+                "filing_date": restated_9m_date,
+                "source_url": r_url,
+            }
+            continue
+
         q_standalone[key] = {
             "entity_id": entity_id,
             "accounting_std": "US_GAAP",

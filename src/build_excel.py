@@ -1193,6 +1193,12 @@ def _build_exec_summary_tab(
         "(pre-NCI / continuing ops) and MS uses ProfitLoss; JPM, BAC, and GS use NetIncomeLoss."
     )
     ws["A41"].font = FONT_SUBTITLE
+    if entity_id == "BAC":
+        ws["A42"] = (
+            "• BAC PAM / ITC Accounting Change (Jan 2026 Form 8-K): Effective Q4 2025, BAC retrospectively adopted proportional amortization "
+            "(PAM) for affordable housing/wind tax-credit investments (~+$0.9B-$1.0B/qtr in NIR and TAX vs. pre-change 2024 baseline; immaterial NI impact)."
+        )
+        ws["A42"].font = FONT_SUBTITLE
 
     _auto_fit_columns(ws)
 

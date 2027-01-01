@@ -84,6 +84,34 @@ def test_pit_2026_11_06_gaap_ties(entity_id: str) -> None:
     _assert_gaap_ties(quarters, f"v_pit_2026_11_06[{entity_id}]")
 
 
+@pytest.mark.parametrize("entity_id", ENTITIES)
+def test_standalone_quarter_net_rev_magnitude(entity_id: str) -> None:
+    """Guard against 9M/12M YTD leakage into standalone quarters (e.g., C6 2023-09-30)."""
+    import statistics
+
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        rows = con.execute(
+            """
+            SELECT period_end, filing_date, value_usd_m
+            FROM raw_sec_line_items
+            WHERE entity_id = ?
+              AND segment = 'CONSOLIDATED'
+              AND metric_id = 'NET_REV'
+            ORDER BY period_end, filing_date;
+            """,
+            [entity_id],
+        ).fetchall()
+    assert rows
+    med_rev = statistics.median(float(v) for _p, _f, v in rows)
+    assert med_rev > 0
+    for p_end, f_date, val in rows:
+        ratio = float(val) / med_rev
+        assert 0.35 <= ratio <= 2.0, (
+            f"[{entity_id}] {p_end} (filed {f_date}) NET_REV=${val:,.1f}M is "
+            f"{ratio:.2f}x median (${med_rev:,.1f}M) — possible YTD/9M leakage!"
+        )
+
+
 def test_fred_macro_series_active_and_populated() -> None:
     """raw_fred_macro must have DFF/UNRATE with 3 obs/qtr (except Oct 2025 BLS shutdown)."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
