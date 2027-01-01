@@ -611,34 +611,8 @@ export default function App() {
 
         {activeTab === 'peers' && (
           <div className="animate-reveal space-y-6">
-            <PeerComparison
-              data={peers}
-              region="US"
-              selectedEntity={selectedEntity}
-              onSelectEntity={(eid) => {
-                setRegion('US');
-                setSelectedEntity(eid);
-              }}
-              onSelectUkEntity={(eid) => {
-                setRegion('UK');
-                setSelectedUkEntity(eid);
-              }}
-              selectedUkEntity={selectedUkEntity}
-            />
-            <PeerComparison
-              data={peers}
-              region="UK"
-              selectedEntity={selectedEntity}
-              onSelectEntity={(eid) => {
-                setRegion('US');
-                setSelectedEntity(eid);
-              }}
-              onSelectUkEntity={(eid) => {
-                setRegion('UK');
-                setSelectedUkEntity(eid);
-              }}
-              selectedUkEntity={selectedUkEntity}
-            />
+            <PeerComparison data={peers} region="US" />
+            <PeerComparison data={peers} region="UK" />
           </div>
         )}
 

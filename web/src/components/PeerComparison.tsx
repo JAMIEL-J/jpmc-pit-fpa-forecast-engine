@@ -1,24 +1,16 @@
 import { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
-import type { EntityId, PeersSummary } from '../types';
+import type { PeersSummary } from '../types';
 import { formatPctFromRatio, formatUsdM } from '../utils/format';
 
 interface PeerComparisonProps {
   data: PeersSummary | null;
   region: 'US' | 'UK';
-  selectedEntity: EntityId;
-  selectedUkEntity: 'HSBC' | 'STAN';
-  onSelectEntity: (entity: EntityId) => void;
-  onSelectUkEntity: (entity: 'HSBC' | 'STAN') => void;
 }
 
 export function PeerComparison({
   data,
   region,
-  selectedEntity,
-  selectedUkEntity,
-  onSelectEntity,
-  onSelectUkEntity,
 }: PeerComparisonProps) {
   const isUk = region === 'UK';
 
@@ -97,34 +89,13 @@ export function PeerComparison({
           <tbody className="divide-y divide-[#F0EFEA] text-[12px] tabular-nums">
             {visiblePeers.map((peer) => {
               const id = peer.entity_id as string;
-              const isSelected = isUk
-                ? id === selectedUkEntity
-                : id === selectedEntity;
               return (
                 <tr
                   key={id}
-                  onClick={() => {
-                    if (isUk) {
-                      onSelectUkEntity(id as 'HSBC' | 'STAN');
-                    } else {
-                      onSelectEntity(peer.entity_id);
-                    }
-                  }}
-                  className={`cursor-pointer transition-colors ${
-                    isSelected ? 'bg-[#E1F3FE]/45' : 'hover:bg-[#FBFBFA]'
-                  }`}
+                  className="transition-colors hover:bg-[#FBFBFA]"
                 >
-                  <td
-                    className={`sticky left-0 z-10 px-4 py-2.5 font-semibold text-[#111111] whitespace-nowrap ${
-                      isSelected ? 'bg-[#E1F3FE]/90' : 'bg-[#FFFFFF]'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      {isSelected && (
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#1F6C9F]" />
-                      )}
-                      {id}
-                    </span>
+                  <td className="sticky left-0 z-10 bg-[#FFFFFF] px-4 py-2.5 font-semibold text-[#111111] whitespace-nowrap">
+                    {id}
                   </td>
                   <td className="px-3 py-2.5 text-right font-medium text-[#111111] whitespace-nowrap">
                     {formatUsdM(peer.fy25_net_rev_m)}
