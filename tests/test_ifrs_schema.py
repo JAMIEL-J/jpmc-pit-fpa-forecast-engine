@@ -110,7 +110,7 @@ def test_regime_comparison_warning() -> None:
     assert "CECL" in warning and "IFRS 9" in warning
 
 
-@pytest.mark.parametrize("entity_id", IFRS_ENTITIES)
+@pytest.mark.parametrize("entity_id", ("HSBC", "STAN", "BCS", "NWG", "LYG"))
 def test_ifrs_excel_and_bridge_parity(entity_id: str) -> None:
     """HSBC & STAN workbooks must have 0 errors, 12/12 PASS checks, and match DuckDB within $0.5M."""
     from datetime import date

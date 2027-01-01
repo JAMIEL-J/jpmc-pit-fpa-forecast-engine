@@ -37,6 +37,7 @@ jobs:
           python src/ingest_sec.py --entity ALL
           python src/ingest_sec_xbrl.py --entity ALL
           python src/ingest_bs_sec.py
+          python src/ingest_lyg_sec.py
           python src/ingest_ifrs_csv.py
           python src/model_engine.py
           python src/variance_bridge.py

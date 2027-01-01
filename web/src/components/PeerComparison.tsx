@@ -142,7 +142,11 @@ export function PeerComparison({
                   <td className="px-4 py-2.5">
                     {isUk ? (
                       <span className="inline-flex items-center rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-2.5 py-0.5 text-[10px] font-medium text-[#787774] whitespace-nowrap">
-                        IR Data Pack · 19 qtrs
+                        {id === 'LYG'
+                          ? 'SEC 6-K · GBP→USD'
+                          : id === 'BCS' || id === 'NWG'
+                            ? 'IR Pack · GBP→USD'
+                            : 'IR Pack · USD'}
                       </span>
                     ) : (
                       <div className="flex flex-wrap gap-1">

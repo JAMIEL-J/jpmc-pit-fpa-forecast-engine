@@ -59,18 +59,27 @@ from src.model_engine import (
     _load_macro_anchor,
 )
 
-IFRS_ENTITIES = ("HSBC", "STAN")
+IFRS_ENTITIES = ("HSBC", "STAN", "BCS", "NWG", "LYG")
 IFRS_NAMES: dict[str, str] = {
     "HSBC": "HSBC Holdings plc",
     "STAN": "Standard Chartered PLC",
+    "BCS": "Barclays plc",
+    "NWG": "NatWest Group plc",
+    "LYG": "Lloyds Banking Group plc",
 }
 IFRS_SHORT: dict[str, str] = {
     "HSBC": "HSBC Holdings",
     "STAN": "Standard Chartered",
+    "BCS": "Barclays",
+    "NWG": "NatWest Group",
+    "LYG": "Lloyds Banking Group",
 }
 IFRS_MIN_NI_FLOOR: dict[str, int] = {
     "HSBC": 1000,
     "STAN": 100,
+    "BCS": 100,
+    "NWG": 100,
+    "LYG": 100,
 }
 
 IFRS_FORECAST_METRICS = (
@@ -237,8 +246,9 @@ def run_ifrs_forecasts(db_path: Path | str = DB_PATH) -> tuple[int, int]:
     df_f = pd.DataFrame(fcst_rows)
     df_b = pd.DataFrame(bench_rows)
     with get_connection(db_path) as con:
-        con.execute("DELETE FROM forecast_runs WHERE entity_id IN ('HSBC', 'STAN');")
-        con.execute("DELETE FROM model_benchmarks WHERE entity_id IN ('HSBC', 'STAN');")
+        ph = ",".join("?" for _ in IFRS_ENTITIES)
+        con.execute(f"DELETE FROM forecast_runs WHERE entity_id IN ({ph});", list(IFRS_ENTITIES))
+        con.execute(f"DELETE FROM model_benchmarks WHERE entity_id IN ({ph});", list(IFRS_ENTITIES))
         con.register("ifrs_fcst_df", df_f)
         con.execute(
             """
@@ -317,7 +327,8 @@ def build_ifrs_bridges(db_path: Path | str = DB_PATH) -> int:
                         }
                     )
 
-        con.execute("DELETE FROM variance_bridge WHERE entity_id IN ('HSBC', 'STAN');")
+        ph = ",".join("?" for _ in IFRS_ENTITIES)
+        con.execute(f"DELETE FROM variance_bridge WHERE entity_id IN ({ph});", list(IFRS_ENTITIES))
         df_vb = pd.DataFrame(rows)
         con.register("ifrs_vb_df", df_vb)
         con.execute(
@@ -558,14 +569,14 @@ def build_ifrs_workbook(entity_id: str, db_path: Path | str = DB_PATH) -> tuple[
     def _qa(m: str, cols: list[str]) -> str:
         return f"AVERAGE({','.join(f'02_Historical_Actuals!{c}{h_row[m]}' for c in cols)})"
 
-    q1_25 = [h_map[p] for p in ("2022-03-31", "2023-03-31", "2024-03-31")]
-    q2_25 = [h_map[p] for p in ("2022-06-30", "2023-06-30", "2024-06-30")]
-    q3_25 = [h_map[p] for p in ("2022-09-30", "2023-09-30", "2024-09-30")]
-    q4_25 = [h_map[p] for p in ("2022-12-31", "2023-12-31")]
-    q1_26 = [h_map[p] for p in ("2022-03-31", "2023-03-31", "2024-03-31", "2025-03-31", "2026-03-31")]
-    q2_26 = [h_map[p] for p in ("2022-06-30", "2023-06-30", "2024-06-30", "2025-06-30", "2026-06-30")]
-    q3_26 = [h_map[p] for p in ("2022-09-30", "2023-09-30", "2024-09-30", "2025-09-30", "2026-09-30")]
-    q4_26 = [h_map[p] for p in ("2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31")]
+    q1_25 = [h_map[p] for p in ("2022-03-31", "2023-03-31", "2024-03-31") if p in h_map]
+    q2_25 = [h_map[p] for p in ("2022-06-30", "2023-06-30", "2024-06-30") if p in h_map]
+    q3_25 = [h_map[p] for p in ("2022-09-30", "2023-09-30", "2024-09-30") if p in h_map]
+    q4_25 = [h_map[p] for p in ("2022-12-31", "2023-12-31") if p in h_map]
+    q1_26 = [h_map[p] for p in ("2022-03-31", "2023-03-31", "2024-03-31", "2025-03-31", "2026-03-31") if p in h_map]
+    q2_26 = [h_map[p] for p in ("2022-06-30", "2023-06-30", "2024-06-30", "2025-06-30", "2026-06-30") if p in h_map]
+    q3_26 = [h_map[p] for p in ("2022-09-30", "2023-09-30", "2024-09-30", "2025-09-30", "2026-09-30") if p in h_map]
+    q4_26 = [h_map[p] for p in ("2022-12-31", "2023-12-31", "2024-12-31", "2025-12-31") if p in h_map]
     nir_m25 = f"AVERAGE({_qa('NIR', q1_25)},{_qa('NIR', q2_25)},{_qa('NIR', q3_25)},{_qa('NIR', q4_25)})"
     nir_m26 = f"AVERAGE({_qa('NIR', q1_26)},{_qa('NIR', q2_26)},{_qa('NIR', q3_26)},{_qa('NIR', q4_26)})"
 

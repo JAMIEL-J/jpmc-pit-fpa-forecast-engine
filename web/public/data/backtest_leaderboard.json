@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T07:24:27Z",
+  "generated_at_utc": "2027-01-01T13:08:14Z",
   "excluded_peers": [],
   "records": [
     {
@@ -75,6 +75,18 @@
       "beat_naive": true
     },
     {
+      "entity_id": "BCS",
+      "run_id": "FY24_ROLLING_ORIGIN",
+      "fiscal_year": 2024,
+      "cutoff_date": "2023-12-31",
+      "base_core_fcst_ni_m": 7721.0,
+      "naive_persistence_ni_m": 8023.6,
+      "reported_actual_ni_m": 8126.0,
+      "base_err_pct": -4.98,
+      "naive_err_pct": -1.26,
+      "beat_naive": false
+    },
+    {
       "entity_id": "HSBC",
       "run_id": "FY24_ROLLING_ORIGIN",
       "fiscal_year": 2024,
@@ -86,6 +98,30 @@
       "naive_err_pct": 16.0,
       "beat_naive": true,
       "pit_basis_note": "Restated IR Data Pack basis (not strict filing_date PiT): historical pre-cutoff quarters include restated comparatives published after cutoff_date."
+    },
+    {
+      "entity_id": "LYG",
+      "run_id": "FY24_ROLLING_ORIGIN",
+      "fiscal_year": 2024,
+      "cutoff_date": "2023-12-31",
+      "base_core_fcst_ni_m": 6310.5,
+      "naive_persistence_ni_m": 6477.8,
+      "reported_actual_ni_m": 5722.3,
+      "base_err_pct": 10.28,
+      "naive_err_pct": 13.2,
+      "beat_naive": true
+    },
+    {
+      "entity_id": "NWG",
+      "run_id": "FY24_ROLLING_ORIGIN",
+      "fiscal_year": 2024,
+      "cutoff_date": "2023-12-31",
+      "base_core_fcst_ni_m": 5831.8,
+      "naive_persistence_ni_m": 5947.1,
+      "reported_actual_ni_m": 6047.7,
+      "base_err_pct": -3.57,
+      "naive_err_pct": -1.66,
+      "beat_naive": false
     },
     {
       "entity_id": "STAN",
@@ -173,6 +209,18 @@
       "beat_naive": true
     },
     {
+      "entity_id": "BCS",
+      "run_id": "FY25_PSEUDO_OOS",
+      "fiscal_year": 2025,
+      "cutoff_date": "2024-12-31",
+      "base_core_fcst_ni_m": 6622.6,
+      "naive_persistence_ni_m": 6736.7,
+      "reported_actual_ni_m": 9489.8,
+      "base_err_pct": -30.21,
+      "naive_err_pct": -29.01,
+      "beat_naive": false
+    },
+    {
       "entity_id": "HSBC",
       "run_id": "FY25_PSEUDO_OOS",
       "fiscal_year": 2025,
@@ -184,6 +232,30 @@
       "naive_err_pct": 6.51,
       "beat_naive": false,
       "pit_basis_note": "Restated IR Data Pack basis (not strict filing_date PiT): historical pre-cutoff quarters include restated comparatives published after cutoff_date."
+    },
+    {
+      "entity_id": "LYG",
+      "run_id": "FY25_PSEUDO_OOS",
+      "fiscal_year": 2025,
+      "cutoff_date": "2024-12-31",
+      "base_core_fcst_ni_m": 5458.8,
+      "naive_persistence_ni_m": 6357.7,
+      "reported_actual_ni_m": 6270.4,
+      "base_err_pct": -12.94,
+      "naive_err_pct": 1.39,
+      "beat_naive": false
+    },
+    {
+      "entity_id": "NWG",
+      "run_id": "FY25_PSEUDO_OOS",
+      "fiscal_year": 2025,
+      "cutoff_date": "2024-12-31",
+      "base_core_fcst_ni_m": 5887.5,
+      "naive_persistence_ni_m": 6001.5,
+      "reported_actual_ni_m": 7704.6,
+      "base_err_pct": -23.58,
+      "naive_err_pct": -22.11,
+      "beat_naive": false
     },
     {
       "entity_id": "STAN",

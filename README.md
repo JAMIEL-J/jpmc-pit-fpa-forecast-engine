@@ -42,6 +42,9 @@ All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Per
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | **HSBC** | 16,734.7 | 24,704.2 | 26,770.3 | 24,636.0 | 23,131.0 |
 | **STAN** | 3,000.0 | 4,711.7 | 5,171.9 | 4,454.0 | 5,097.0 |
+| **BCS** | 2,217.4 | 6,622.6 | 7,664.0 | 6,736.7 | 9,489.8 |
+| **NWG** | 4,494.5 | 5,887.5 | 6,226.4 | 6,001.5 | 7,704.6 |
+| **LYG** | 3,683.0 | 5,458.8 | 5,860.3 | 6,357.7 | 6,270.4 |
 
 *Note: `HSBC` and `STAN` run via `src/ifrs_pipeline.py` (total-`NIE` inflation path, explicit `OTHER_IMPAIRMENT` & `ASSOCIATES_JV` pre-`PTI` bridge, `Comp Ratio = N/A — not disclosed quarterly`). **Restated-basis / non-PiT disclosure:** `HSBC` and `STAN` `FY24_ROLLING_ORIGIN` and `FY25_PSEUDO_OOS` backtests are **not** strict `filing_date <= cutoff_date` Point-in-Time runs because official IR Data Packs carry restated comparatives published after cutoff (`STAN` Q1 '23–Q3 '24 carry `2026-10-29`; `HSBC` Q4 '23–Q3 '24 carry `2025-02-19`, Q4 '22–Q3 '23 carry `2024-02-21` IFRS 17 restated). Both also currently have `unscreened_periods: ["ALL"]` (e.g., `HSBC` Q4 '23 `ASSOCIATES_JV = -$2,368.0M`, Q1 '23 `NIR = $11,212.0M`; `STAN` Q3 '23 `OTHER_IMPAIRMENT = $734.0M`).*
 

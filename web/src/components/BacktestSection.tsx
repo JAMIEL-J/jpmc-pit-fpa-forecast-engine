@@ -32,9 +32,12 @@ const ALL_BRIDGE_ENTITIES = [
   'MS',
   'HSBC',
   'STAN',
+  'BCS',
+  'NWG',
+  'LYG',
 ];
 
-const UK_ENTITY_SET = new Set(['HSBC', 'STAN']);
+const UK_ENTITY_SET = new Set(['HSBC', 'STAN', 'BCS', 'NWG', 'LYG']);
 
 type CutoffFilter = 'ALL' | 'FY24_ROLLING_ORIGIN' | 'FY25_PSEUDO_OOS';
 
@@ -266,7 +269,7 @@ export function BacktestSection({
                   {ALL_BRIDGE_ENTITIES.map((eid) => (
                     <option key={eid} value={eid}>
                       {eid}
-                      {eid === 'HSBC' || eid === 'STAN' ? ' (UK · IFRS 9)' : ' (US · GAAP)'}
+                      {UK_ENTITY_SET.has(eid) ? ' (UK · IFRS 9)' : ' (US · GAAP)'}
                     </option>
                   ))}
                 </select>
@@ -379,11 +382,12 @@ export function BacktestSection({
             {filteredSigItems.length === 0 ? (
               <div className="px-6 py-8 text-center text-[12px] text-[#787774]">
                 <p className="font-medium text-[#2F3437]">
-                  0 screened one-off items for {isUk ? 'UK banks (HSBC / STAN)' : 'selected region'}
+                  0 screened one-off items for{' '}
+                  {isUk ? 'UK banks (HSBC / STAN / BCS / NWG / LYG)' : 'selected region'}
                 </p>
                 <p className="mx-auto mt-1 max-w-md leading-relaxed">
                   {isUk
-                    ? 'IR Data Packs do not tag non-recurring footnote items automatically. All HSBC and STAN periods remain unscreened until manually reviewed from statutory reports.'
+                    ? 'IR Data Packs and Form 6-K releases do not tag non-recurring footnote items automatically. All UK IFRS 9 bank periods remain unscreened until manually reviewed from statutory reports.'
                     : 'No manually verified one-off disclosures logged for this selection.'}
                 </p>
               </div>

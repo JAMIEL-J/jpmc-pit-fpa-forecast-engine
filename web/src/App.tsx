@@ -26,7 +26,7 @@ import type {
 } from './types';
 
 export type Region = 'US' | 'UK';
-type UkEntityId = 'HSBC' | 'STAN';
+type UkEntityId = 'HSBC' | 'STAN' | 'BCS' | 'NWG' | 'LYG';
 type AppTab = 'workbook' | 'peers' | 'compare' | 'backtest' | 'audit';
 
 const NAV_TABS: Array<{
@@ -56,7 +56,8 @@ function readInitialTab(): AppTab {
 }
 
 const US_ENTITIES: EntityId[] = ['JPM', 'BAC', 'C', 'WFC', 'GS', 'MS'];
-const UK_ENTITIES: UkEntityId[] = ['HSBC', 'STAN'];
+const UK_ENTITIES: UkEntityId[] = ['HSBC', 'STAN', 'BCS', 'NWG', 'LYG'];
+const UK_WORKBOOK_SET = new Set<UkEntityId>(['HSBC', 'STAN', 'BCS', 'NWG', 'LYG']);
 const RAW_REPO_BASE =
   'https://raw.githubusercontent.com/JAMIEL-J/jpmc-pit-fpa-forecast-engine/main';
 const SEEN_PERIODS_KEY = 'vintageline_seen_periods';
@@ -357,6 +358,12 @@ export default function App() {
 
   useEffect(() => {
     const targetId = region === 'UK' ? selectedUkEntity : selectedEntity;
+    if (region === 'UK' && !UK_WORKBOOK_SET.has(selectedUkEntity)) {
+      setPreview(null);
+      setPreviewLoading(false);
+      setPreviewError(null);
+      return;
+    }
     let active = true;
     setPreviewLoading(true);
     setPreviewError(null);
@@ -476,15 +483,17 @@ export default function App() {
                   </div>
                 )}
 
-                <a
-                  href={downloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[#111111] px-3 py-1.5 text-[12px] font-medium text-[#FFFFFF] whitespace-nowrap transition-all hover:bg-[#333333] active:scale-[0.98]"
-                >
-                  <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  Download .xlsx
-                </a>
+                {(!isUk || UK_WORKBOOK_SET.has(selectedUkEntity)) && (
+                  <a
+                    href={downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#111111] px-3 py-1.5 text-[12px] font-medium text-[#FFFFFF] whitespace-nowrap transition-all hover:bg-[#333333] active:scale-[0.98]"
+                  >
+                    <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Download .xlsx
+                  </a>
+                )}
               </>
             )}
 
@@ -595,11 +604,38 @@ export default function App() {
       <main className="mx-auto max-w-[1400px] space-y-6 px-6 py-7">
         {activeTab === 'workbook' && (
           <div className="animate-reveal">
-            <ExcelPreview
-              preview={preview}
-              loading={previewLoading}
-              error={previewError}
-            />
+            {isUk && !UK_WORKBOOK_SET.has(selectedUkEntity) ? (
+              <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] px-6 py-12 text-center">
+                <p className="text-[14px] font-semibold text-[#111111]">
+                  {selectedUkEntity} — Actuals &amp; Ratios Active (No Excel Forecast Workbook Yet)
+                </p>
+                <p className="mx-auto mt-1.5 max-w-lg text-[12.5px] leading-relaxed text-[#787774]">
+                  {selectedUkEntity} quarterly Income Statement and Balance Sheet actuals (GBP translated to USD via FRED DEXUSUK) are live in DuckDB and ready for analysis in{' '}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('peers')}
+                    className="font-medium text-[#1F6C9F] hover:underline"
+                  >
+                    Peer Matrix
+                  </button>{' '}
+                  and{' '}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('compare')}
+                    className="font-medium text-[#1F6C9F] hover:underline"
+                  >
+                    Compare Banks
+                  </button>
+                  . 6-tab Excel forecast workbooks are currently built for JPM–MS, HSBC, and STAN.
+                </p>
+              </div>
+            ) : (
+              <ExcelPreview
+                preview={preview}
+                loading={previewLoading}
+                error={previewError}
+              />
+            )}
           </div>
         )}
 
@@ -633,7 +669,13 @@ export default function App() {
               region={region}
               selectedEntity={activeAnyEntity}
               onSelectAnyEntity={(eid) => {
-                if (eid === 'HSBC' || eid === 'STAN') {
+                if (
+                  eid === 'HSBC' ||
+                  eid === 'STAN' ||
+                  eid === 'BCS' ||
+                  eid === 'NWG' ||
+                  eid === 'LYG'
+                ) {
                   setRegion('UK');
                   setSelectedUkEntity(eid);
                 } else {
@@ -674,7 +716,9 @@ export default function App() {
             investment advice.
           </p>
           <span className="text-[11px] font-medium tracking-[0.06em] text-[#9B9A97]">
-            {isUk ? 'HSBC · STAN' : 'JPM · BAC · C · WFC · GS · MS'}
+            {isUk
+              ? 'HSBC · STAN · BCS · NWG · LYG'
+              : 'JPM · BAC · C · WFC · GS · MS'}
           </span>
         </div>
       </footer>

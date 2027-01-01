@@ -262,7 +262,7 @@ def export_workbook_preview(
     return out_file
 
 
-ALL_PREVIEW_ENTITIES = (*ENTITIES, "HSBC", "STAN")
+ALL_PREVIEW_ENTITIES = (*ENTITIES, "HSBC", "STAN", "BCS", "NWG", "LYG")
 
 
 def export_previews(entities: list[str] | tuple[str, ...] = ALL_PREVIEW_ENTITIES) -> dict[str, int]:
