@@ -11,7 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "output" / "jpmc_fpa.duckdb"
-ENTITIES = ("JPM", "GS", "MS")
+ENTITIES = ("JPM", "GS", "MS", "WFC")
 REQUIRED_TABS = [
     "01_Exec_Summary",
     "02_Historical_Actuals",

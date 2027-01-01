@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -69,6 +70,12 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
   const [showShortcuts, setShowShortcuts] = useState<boolean>(false);
   const [navHistory, setNavHistory] = useState<NavLocation[]>([]);
   const [refCycleIdx, setRefCycleIdx] = useState<number>(0);
+  const [pendingScroll, setPendingScroll] = useState<{
+    sheet: string;
+    coord: string;
+    center: boolean;
+  } | null>(null);
+  const [flashCoord, setFlashCoord] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -162,18 +169,86 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
     return out;
   }, [sheetData]);
 
-  const scrollToCoord = useCallback((coord: string) => {
-    requestAnimationFrame(() => {
-      const el = scrollRef.current?.querySelector(`[data-coord="${coord}"]`);
-      if (el instanceof HTMLElement) {
-        el.scrollIntoView({
-          block: 'nearest',
-          inline: 'nearest',
-          behavior: 'smooth',
-        });
+  const scrollToCoord = useCallback(
+    (coord: string, sheetName?: string, center = false) => {
+      setPendingScroll({
+        sheet: sheetName ?? activeSheet,
+        coord,
+        center,
+      });
+    },
+    [activeSheet]
+  );
+
+  // Execute exact scroll AFTER React commits the active sheet's table DOM
+  useEffect(() => {
+    if (!pendingScroll || pendingScroll.sheet !== activeSheet) return;
+    const { coord, center } = pendingScroll;
+
+    const rafId = requestAnimationFrame(() => {
+      const container = scrollRef.current;
+      const cellEl = container?.querySelector(
+        `[data-coord="${coord}"]`
+      ) as HTMLElement | null;
+      if (container && cellEl) {
+        const stickyTop = 36;
+        const stickyLeft = 48;
+        const cRect = container.getBoundingClientRect();
+        const eRect = cellEl.getBoundingClientRect();
+
+        if (center) {
+          const targetTop =
+            container.scrollTop +
+            (eRect.top - cRect.top) -
+            (container.clientHeight - stickyTop) / 2 -
+            stickyTop +
+            eRect.height / 2;
+          const targetLeft =
+            container.scrollLeft +
+            (eRect.left - cRect.left) -
+            (container.clientWidth - stickyLeft) / 2 -
+            stickyLeft +
+            eRect.width / 2;
+          container.scrollTo({
+            top: Math.max(0, targetTop),
+            left: Math.max(0, targetLeft),
+            behavior: 'smooth',
+          });
+          setFlashCoord(coord);
+        } else {
+          let nextTop = container.scrollTop;
+          let nextLeft = container.scrollLeft;
+          if (eRect.top < cRect.top + stickyTop) {
+            nextTop += eRect.top - (cRect.top + stickyTop) - 4;
+          } else if (eRect.bottom > cRect.bottom) {
+            nextTop += eRect.bottom - cRect.bottom + 4;
+          }
+          if (eRect.left < cRect.left + stickyLeft) {
+            nextLeft += eRect.left - (cRect.left + stickyLeft) - 4;
+          } else if (eRect.right > cRect.right) {
+            nextLeft += eRect.right - cRect.right + 4;
+          }
+          if (nextTop !== container.scrollTop || nextLeft !== container.scrollLeft) {
+            container.scrollTo({
+              top: Math.max(0, nextTop),
+              left: Math.max(0, nextLeft),
+              behavior: 'auto',
+            });
+          }
+        }
       }
+      setPendingScroll(null);
     });
-  }, []);
+
+    return () => cancelAnimationFrame(rafId);
+  }, [pendingScroll, activeSheet, sheetData]);
+
+  // Clear temporary pulse highlight after jump
+  useEffect(() => {
+    if (!flashCoord) return;
+    const t = window.setTimeout(() => setFlashCoord(null), 1200);
+    return () => window.clearTimeout(t);
+  }, [flashCoord]);
 
   const handleTabClick = useCallback(
     (sheetName: string, recordHistory = false) => {
@@ -194,7 +269,7 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
             ? Object.keys(targetSheet.cells)[0] ?? 'A1'
             : 'A1';
       setSelectedCoord(nextCoord);
-      scrollToCoord(nextCoord);
+      scrollToCoord(nextCoord, sheetName, false);
     },
     [activeSheet, selectedCoord, preview, scrollToCoord]
   );
@@ -214,7 +289,7 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
       setActiveSheet(targetSheet);
       setSelectedCoord(parsed.startCoord);
       setRefCycleIdx(0);
-      scrollToCoord(parsed.startCoord);
+      scrollToCoord(parsed.startCoord, targetSheet, true);
     },
     [preview, activeSheet, selectedCoord, scrollToCoord]
   );
@@ -226,7 +301,7 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
       setActiveSheet(last.sheet);
       setSelectedCoord(last.coord);
       setRefCycleIdx(0);
-      scrollToCoord(last.coord);
+      scrollToCoord(last.coord, last.sheet, true);
       return prev.slice(0, -1);
     });
   }, [scrollToCoord]);
@@ -244,9 +319,9 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
       const nextCoord = formulaCoords[nextIdx];
       setSelectedCoord(nextCoord);
       setRefCycleIdx(0);
-      scrollToCoord(nextCoord);
+      scrollToCoord(nextCoord, activeSheet, true);
     },
-    [formulaCoords, selectedCoord, scrollToCoord]
+    [formulaCoords, selectedCoord, activeSheet, scrollToCoord]
   );
 
   const handleCyclePrecedent = useCallback(() => {
@@ -422,7 +497,7 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
   const lastHistory =
     navHistory.length > 0 ? navHistory[navHistory.length - 1] : null;
 
-  return (
+  const previewNode = (
     <section
       ref={containerRef}
       tabIndex={0}
@@ -430,7 +505,7 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
       aria-label="Live Workbook Grid Preview"
       className={`flex flex-col overflow-hidden bg-[#FFFFFF] outline-none ${
         isFullscreen
-          ? 'fixed inset-0 z-50 h-[100dvh] w-screen rounded-none border-0'
+          ? 'fixed inset-0 z-[9999] h-[100dvh] w-screen rounded-none border-0'
           : 'rounded-xl border border-[#EAEAEA] focus-visible:ring-2 focus-visible:ring-[#1F6C9F]/30'
       }`}
     >
@@ -797,7 +872,9 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
 
                     if (isSelected) {
                       cellClasses +=
-                        'outline outline-2 -outline-offset-2 outline-[#1F6C9F] bg-[#E1F3FE]/70 ';
+                        flashCoord === coord
+                          ? 'outline outline-2 -outline-offset-2 outline-[#1F6C9F] bg-[#CFEAFE] ring-2 ring-[#1F6C9F]/40 '
+                          : 'outline outline-2 -outline-offset-2 outline-[#1F6C9F] bg-[#E1F3FE]/70 ';
                     } else if (isPrecedent) {
                       cellClasses +=
                         'outline outline-1 -outline-offset-1 outline-[#D4B44C] bg-[#FBF3DB] ';
@@ -880,4 +957,17 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
       </div>
     </section>
   );
+
+  if (isFullscreen) {
+    return (
+      <>
+        <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] p-8 text-center text-[13px] text-[#787774]">
+          Workbook preview is open in full screen. Press <kbd className="rounded border border-[#EAEAEA] bg-[#F7F6F3] px-1.5 py-0.5 text-[11px] text-[#111111]">Esc</kbd> to return.
+        </div>
+        {createPortal(previewNode, document.body)}
+      </>
+    );
+  }
+
+  return previewNode;
 }

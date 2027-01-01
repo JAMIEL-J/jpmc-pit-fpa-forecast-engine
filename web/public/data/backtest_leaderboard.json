@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-30T15:06:26Z",
+  "generated_at_utc": "2027-01-01T04:23:47Z",
   "excluded_peers": [
     {
       "entity_id": "BAC",
@@ -50,6 +50,18 @@
       "beat_naive": true
     },
     {
+      "entity_id": "WFC",
+      "run_id": "FY24_ROLLING_ORIGIN",
+      "fiscal_year": 2024,
+      "cutoff_date": "2023-12-31",
+      "base_core_fcst_ni_m": 16461.0,
+      "naive_persistence_ni_m": 18147.0,
+      "reported_actual_ni_m": 19965.0,
+      "base_err_pct": -17.55,
+      "naive_err_pct": -9.11,
+      "beat_naive": false
+    },
+    {
       "entity_id": "JPM",
       "run_id": "FY25_PSEUDO_OOS",
       "fiscal_year": 2025,
@@ -84,6 +96,18 @@
       "base_err_pct": -29.06,
       "naive_err_pct": -30.68,
       "beat_naive": true
+    },
+    {
+      "entity_id": "WFC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "fiscal_year": 2025,
+      "cutoff_date": "2024-12-31",
+      "base_core_fcst_ni_m": 19016.6,
+      "naive_persistence_ni_m": 19937.4,
+      "reported_actual_ni_m": 21358.0,
+      "base_err_pct": -10.96,
+      "naive_err_pct": -6.65,
+      "beat_naive": false
     }
   ]
 }

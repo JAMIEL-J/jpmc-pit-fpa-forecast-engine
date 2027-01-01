@@ -28,11 +28,13 @@ ENTITY_NAMES: dict[str, str] = {
     "JPM": "JPMorgan Chase & Co.",
     "GS": "The Goldman Sachs Group, Inc.",
     "MS": "Morgan Stanley",
+    "WFC": "Wells Fargo & Company",
 }
 ENTITY_SHORT: dict[str, str] = {
     "JPM": "JPMorgan Chase",
     "GS": "Goldman Sachs",
     "MS": "Morgan Stanley",
+    "WFC": "Wells Fargo",
 }
 ENTITY_SIG_LABELS: dict[str, dict[str, str]] = {
     "JPM": {
@@ -50,11 +52,17 @@ ENTITY_SIG_LABELS: dict[str, dict[str, str]] = {
         "SIG_NIE": "Significant Items in NIE (FDIC / Legal Charge)",
         "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
     },
+    "WFC": {
+        "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
+        "SIG_NIE": "Significant Items in NIE (FDIC Special Assessment)",
+        "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
+    },
 }
 ENTITY_MIN_NI_FLOOR: dict[str, int] = {
     "JPM": 1000,
     "GS": 100,
     "MS": 100,
+    "WFC": 1000,
 }
 
 

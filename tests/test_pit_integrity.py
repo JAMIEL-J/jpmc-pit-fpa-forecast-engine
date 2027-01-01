@@ -11,7 +11,7 @@ import pytest
 DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
 GAAP_TOLERANCE_M = 0.05
 BRIDGE_TOLERANCE_M = 0.50
-ENTITIES = ("JPM", "GS", "MS")
+ENTITIES = ("JPM", "GS", "MS", "WFC")
 
 
 @pytest.mark.parametrize("entity_id", ENTITIES)

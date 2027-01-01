@@ -12,7 +12,7 @@ import type {
   WorkbookPreview,
 } from './types';
 
-const ENTITIES: EntityId[] = ['JPM', 'GS', 'MS'];
+const ENTITIES: EntityId[] = ['JPM', 'GS', 'MS', 'WFC'];
 const RAW_GITHUB_BASE =
   'https://raw.githubusercontent.com/JAMIEL-J/jpmc-pit-fpa-forecast-engine/main/output';
 
@@ -177,7 +177,7 @@ export default function App() {
             not investment advice.
           </p>
           <span className="text-[11px] font-medium tracking-[0.06em] text-[#9B9A97]">
-            JPM · GS · MS
+            JPM · GS · MS · WFC
           </span>
         </div>
       </footer>

@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-30T15:06:26Z",
+  "generated_at_utc": "2027-01-01T04:23:47Z",
   "excluded_peers": [
     {
       "entity_id": "BAC",
@@ -138,6 +138,24 @@
       "amount_usd_m": 42.0,
       "filing_date": "2024-05-03",
       "source_url": "https://www.sec.gov/Archives/edgar/data/895421/000089542124000322/0000895421-24-000322-index.htm"
+    },
+    {
+      "entity_id": "WFC",
+      "period_end": "2023-12-31",
+      "metric_id": "NIE",
+      "description": "FDIC special assessment",
+      "amount_usd_m": 1900.0,
+      "filing_date": "2024-02-20",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/72971/000007297124000064/0000072971-24-000064-index.htm"
+    },
+    {
+      "entity_id": "WFC",
+      "period_end": "2024-03-31",
+      "metric_id": "NIE",
+      "description": "FDIC special assessment adjustment",
+      "amount_usd_m": 284.0,
+      "filing_date": "2024-05-02",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/72971/000007297124000129/0000072971-24-000129-index.htm"
     }
   ]
 }

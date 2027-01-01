@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-30T15:06:26Z",
+  "generated_at_utc": "2027-01-01T04:23:47Z",
   "comparison_warning": null,
   "excluded_peers": [
     {
@@ -58,6 +58,25 @@
       "efficiency_ratio": 0.6843,
       "comp_ratio": 0.4136,
       "credit_cost_ratio": 0.0049,
+      "unscreened_periods": [
+        "2022",
+        "2023 Q1-Q3",
+        "2024 Q2-Q4",
+        "2025",
+        "2026"
+      ]
+    },
+    {
+      "entity_id": "WFC",
+      "accounting_std": "US_GAAP",
+      "credit_standard": "CECL (ASC 326)",
+      "ingestion_mode": "SEC_EDGAR_AUTO",
+      "latest_period_end": "2026-09-30",
+      "latest_filing_date": "2026-10-28",
+      "fy25_net_rev_m": 83699.0,
+      "efficiency_ratio": 0.6552,
+      "comp_ratio": 0.4335,
+      "credit_cost_ratio": 0.0437,
       "unscreened_periods": [
         "2022",
         "2023 Q1-Q3",

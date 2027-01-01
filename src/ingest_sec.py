@@ -25,6 +25,7 @@ ENTITY_CIKS: dict[str, str] = {
     "JPM": "0000019617",
     "GS": "0000886982",
     "MS": "0000895421",
+    "WFC": "0000072971",
 }
 SEC_COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 def _get_sec_headers() -> dict[str, str]:
@@ -63,6 +64,8 @@ SIGNIFICANT_ITEMS: list[tuple[str, str, str, str, float, str, str]] = [
     ("MS", "2023-12-31", "NIE", "FDIC special assessment", 286.0, "2024-02-22", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000300")),
     ("MS", "2023-12-31", "NIE", "Legal charge (Q4 2023)", 249.0, "2024-02-22", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000300")),
     ("MS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 42.0, "2024-05-03", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000322")),
+    ("WFC", "2023-12-31", "NIE", "FDIC special assessment", 1900.0, "2024-02-20", _filing_index_url(ENTITY_CIKS["WFC"], "0000072971-24-000064")),
+    ("WFC", "2024-03-31", "NIE", "FDIC special assessment adjustment", 284.0, "2024-05-02", _filing_index_url(ENTITY_CIKS["WFC"], "0000072971-24-000129")),
 ]
 
 BASE_METRIC_SPECS: dict[str, tuple[tuple[str, ...], str]] = {
@@ -92,6 +95,13 @@ ENTITY_OVERRIDES: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         # ProfitLoss matches PTI - TAX; NetIncomeLoss excludes ~$38M-$56M/qtr NCI
         "NET_INC": ("ProfitLoss",),
+    },
+    "WFC": {
+        # LaborAndRelatedExpense only begins Q3 2024; CompensationExpenseExcludingCostOfGoodAndServiceSold covers all 19 quarters.
+        "NIE_COMP": ("CompensationExpenseExcludingCostOfGoodAndServiceSold",),
+        # ProfitLoss stops after Q3 2024; IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest
+        # ties PTI - TAX to $0.0M across all 19 quarters (includes NCI, matching MS basis).
+        "NET_INC": ("IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest",),
     },
 }
 
@@ -442,7 +452,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ingest SEC EDGAR Company Facts")
     parser.add_argument(
         "--entity",
-        choices=["JPM", "GS", "MS", "ALL"],
+        choices=[*ENTITY_CIKS.keys(), "ALL"],
         default="ALL",
         help="Entity to ingest (default: ALL)",
     )

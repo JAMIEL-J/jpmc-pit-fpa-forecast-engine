@@ -10,7 +10,7 @@ import duckdb
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DATA_DIR = ROOT / "web" / "public" / "data"
 DB_PATH = ROOT / "output" / "jpmc_fpa.duckdb"
-REQUIRED_ENTITIES = {"JPM", "GS", "MS"}
+REQUIRED_ENTITIES = {"JPM", "GS", "MS", "WFC"}
 REQUIRED_FILES = (
     "peers_summary.json",
     "backtest_leaderboard.json",

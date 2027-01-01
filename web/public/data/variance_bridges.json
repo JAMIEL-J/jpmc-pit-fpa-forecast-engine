@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-30T15:06:26Z",
+  "generated_at_utc": "2027-01-01T04:23:47Z",
   "excluded_peers": [
     {
       "entity_id": "BAC",
@@ -54,6 +54,20 @@
       "ONE_OFF_VAR": 0.0,
       "PCL_VAR": -191.0,
       "TAX_VAR": -1284.6
+    },
+    {
+      "entity_id": "WFC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "FY25",
+      "total_bridge_m": 2341.4,
+      "NIE_COMP_VAR": 316.0,
+      "NIE_OTHER_VAR": 361.5,
+      "NII_VAR": -1127.0,
+      "NIR_VAR": 1416.5,
+      "ONE_OFF_VAR": 0.0,
+      "PCL_VAR": 1041.0,
+      "TAX_VAR": 333.4
     }
   ],
   "quarterly": [
@@ -224,6 +238,62 @@
       "ONE_OFF_VAR": 0.0,
       "PCL_VAR": 21.5,
       "TAX_VAR": -623.3
+    },
+    {
+      "entity_id": "WFC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-03-31",
+      "total_bridge_m": -267.0,
+      "NIE_COMP_VAR": -217.3,
+      "NIE_OTHER_VAR": 313.6,
+      "NII_VAR": -657.8,
+      "NIR_VAR": -539.5,
+      "ONE_OFF_VAR": 0.0,
+      "PCL_VAR": 242.8,
+      "TAX_VAR": 591.2
+    },
+    {
+      "entity_id": "WFC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-06-30",
+      "total_bridge_m": 825.5,
+      "NIE_COMP_VAR": 420.7,
+      "NIE_OTHER_VAR": 60.6,
+      "NII_VAR": -444.8,
+      "NIR_VAR": 504.3,
+      "ONE_OFF_VAR": 0.0,
+      "PCL_VAR": 169.8,
+      "TAX_VAR": 114.9
+    },
+    {
+      "entity_id": "WFC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-09-30",
+      "total_bridge_m": 691.8,
+      "NIE_COMP_VAR": 183.5,
+      "NIE_OTHER_VAR": -94.4,
+      "NII_VAR": -202.8,
+      "NIR_VAR": 532.3,
+      "ONE_OFF_VAR": 0.0,
+      "PCL_VAR": 493.8,
+      "TAX_VAR": -220.6
+    },
+    {
+      "entity_id": "WFC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-12-31",
+      "total_bridge_m": 1091.0,
+      "NIE_COMP_VAR": -70.8,
+      "NIE_OTHER_VAR": 81.6,
+      "NII_VAR": 178.2,
+      "NIR_VAR": 919.3,
+      "ONE_OFF_VAR": 0.0,
+      "PCL_VAR": 134.8,
+      "TAX_VAR": -152.1
     }
   ]
 }

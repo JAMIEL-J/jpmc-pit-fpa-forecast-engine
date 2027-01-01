@@ -11,7 +11,7 @@ DB_PATH = Path(__file__).resolve().parent.parent / "output" / "jpmc_fpa.duckdb"
 TOLERANCE_USD_M = 1.5
 REQUIRED_FRED_SERIES = ("DFF", "UNRATE")
 REQUIRED_METRICS = {"NII", "NIR", "NET_REV", "NIE", "NIE_COMP", "PCL", "PTI", "TAX", "NET_INC"}
-ENTITIES = ("JPM", "GS", "MS")
+ENTITIES = ("JPM", "GS", "MS", "WFC")
 
 
 def _pivot_quarters_strict(

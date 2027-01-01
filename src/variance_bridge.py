@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection, init_db
 from src.model_engine import _load_pit_core_actuals
 
-ENTITIES = ("JPM", "GS", "MS")
+ENTITIES = ("JPM", "GS", "MS", "WFC")
 
 BRIDGE_COMPONENTS = (
     ("NII_VAR", "NII", 1.0),
