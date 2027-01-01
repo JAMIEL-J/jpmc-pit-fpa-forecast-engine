@@ -385,8 +385,9 @@ def run_all_forecasts(
     df_fcst = pd.DataFrame(all_fcst)
     df_bench = pd.DataFrame(all_bench)
 
+    placeholders = ",".join("?" for _ in entities)
     with get_connection(db_path) as con:
-        con.execute("DELETE FROM forecast_runs;")
+        con.execute(f"DELETE FROM forecast_runs WHERE entity_id IN ({placeholders});", list(entities))
         con.register("fcst_df", df_fcst)
         con.execute(
             """
@@ -405,7 +406,7 @@ def run_all_forecasts(
             """
         )
 
-        con.execute("DELETE FROM model_benchmarks;")
+        con.execute(f"DELETE FROM model_benchmarks WHERE entity_id IN ({placeholders});", list(entities))
         con.register("bench_df", df_bench)
         con.execute(
             """

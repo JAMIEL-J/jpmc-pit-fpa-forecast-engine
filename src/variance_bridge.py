@@ -149,8 +149,9 @@ def build_all_bridges(
     entities: tuple[str, ...] = ENTITIES, db_path: Path | str = DB_PATH
 ) -> pd.DataFrame:
     """Compute and upsert FY25 variance bridges for all configured entities."""
+    placeholders = ",".join("?" for _ in entities)
     with get_connection(db_path) as con:
-        con.execute("DELETE FROM variance_bridge;")
+        con.execute(f"DELETE FROM variance_bridge WHERE entity_id IN ({placeholders});", list(entities))
     frames = [build_variance_bridge(entity_id=e, db_path=db_path) for e in entities]
     return pd.concat(frames, ignore_index=True)
 
@@ -224,7 +225,8 @@ if __name__ == "__main__":
             """
         ).fetchall()
 
-    print("\n3-Bank Side-by-Side Summary (FY25 Actuals & FY24/FY25 Core BASE vs. Naive):")
+    print("\nSide-by-Side Summary (FY25 Actuals & FY24/FY25 Core BASE vs. Naive):")
     print(f"  {'Entity':6s} {'FY25 Rev ($M)':>14s} {'Eff':>7s} {'Comp':>7s} {'PCL/Rev':>8s} {'FY24 BASE':>10s} {'FY24 Naive':>11s} {'FY25 BASE':>10s} {'FY25 Naive':>11s}")
     for eid, rev, eff_p, comp_p, pcl_p, e24, ne24, e25, ne25 in rows:
-        print(f"  {eid:6s} {rev:14,.1f} {eff_p:6.1f}% {comp_p:6.1f}% {pcl_p:7.1f}% {e24:+9.1f}% {ne24:+10.1f}% {e25:+9.1f}% {ne25:+10.1f}%")
+        comp_s = f"{comp_p:6.1f}%" if comp_p is not None else "    N/A"
+        print(f"  {eid:6s} {rev:14,.1f} {eff_p:6.1f}% {comp_s} {pcl_p:7.1f}% {e24:+9.1f}% {ne24:+10.1f}% {e25:+9.1f}% {ne25:+10.1f}%")

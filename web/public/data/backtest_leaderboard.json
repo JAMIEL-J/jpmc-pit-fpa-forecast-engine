@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T06:13:19Z",
+  "generated_at_utc": "2027-01-01T06:44:48Z",
   "excluded_peers": [],
   "records": [
     {
@@ -84,19 +84,21 @@
       "reported_actual_ni_m": 24999.0,
       "base_err_pct": 12.62,
       "naive_err_pct": 16.0,
-      "beat_naive": true
+      "beat_naive": true,
+      "pit_basis_note": "Restated IR Data Pack basis (not strict filing_date PiT): historical pre-cutoff quarters include restated comparatives published after cutoff_date."
     },
     {
       "entity_id": "STAN",
       "run_id": "FY24_ROLLING_ORIGIN",
       "fiscal_year": 2024,
       "cutoff_date": "2023-12-31",
-      "base_core_fcst_ni_m": 6220.3,
-      "naive_persistence_ni_m": 5426.0,
+      "base_core_fcst_ni_m": 2986.4,
+      "naive_persistence_ni_m": 2260.0,
       "reported_actual_ni_m": 4042.0,
-      "base_err_pct": 53.89,
-      "naive_err_pct": 34.24,
-      "beat_naive": false
+      "base_err_pct": -26.12,
+      "naive_err_pct": -44.09,
+      "beat_naive": true,
+      "pit_basis_note": "Restated IR Data Pack basis (not strict filing_date PiT): historical pre-cutoff quarters include restated comparatives published after cutoff_date."
     },
     {
       "entity_id": "JPM",
@@ -180,7 +182,8 @@
       "reported_actual_ni_m": 23131.0,
       "base_err_pct": 6.8,
       "naive_err_pct": 6.51,
-      "beat_naive": false
+      "beat_naive": false,
+      "pit_basis_note": "Restated IR Data Pack basis (not strict filing_date PiT): historical pre-cutoff quarters include restated comparatives published after cutoff_date."
     },
     {
       "entity_id": "STAN",
@@ -192,7 +195,8 @@
       "reported_actual_ni_m": 5097.0,
       "base_err_pct": -7.56,
       "naive_err_pct": -12.62,
-      "beat_naive": true
+      "beat_naive": true,
+      "pit_basis_note": "Restated IR Data Pack basis (not strict filing_date PiT): historical pre-cutoff quarters include restated comparatives published after cutoff_date."
     }
   ]
 }

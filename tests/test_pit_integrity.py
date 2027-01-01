@@ -90,6 +90,27 @@ def test_forecast_runs_gaap_identities_and_monotonic_stress() -> None:
         )
 
 
+@pytest.mark.parametrize("entity_id", ("HSBC", "STAN"))
+def test_ifrs_monotonic_credit_stress(entity_id: str) -> None:
+    """IFRS 9 entities must also preserve PCL_BEAR > 0 and BEAR >= BASE >= BULL."""
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        df = con.execute(
+            """
+            SELECT run_id, scenario, target_period, forecast_usd_m
+            FROM forecast_runs
+            WHERE entity_id = ? AND metric_id = 'PCL';
+            """,
+            [entity_id],
+        ).df()
+    assert not df.empty
+    pcl_piv = df.pivot(index=["run_id", "target_period"], columns="scenario", values="forecast_usd_m")
+    for idx, row in pcl_piv.iterrows():
+        assert row["BEAR"] > 0, f"[{entity_id}] Recession scenario booked credit gain at {idx}: BEAR={row['BEAR']}"
+        assert row["BEAR"] >= row["BASE"] >= row["BULL"], (
+            f"[{entity_id}] Inverted credit stress at {idx}: BEAR={row['BEAR']}, BASE={row['BASE']}, BULL={row['BULL']}"
+        )
+
+
 def test_non_contiguous_quarter_raises(tmp_path: Path) -> None:
     """Deleting a middle quarter (Q2'24) must raise ValueError rather than silently skipping."""
     import shutil

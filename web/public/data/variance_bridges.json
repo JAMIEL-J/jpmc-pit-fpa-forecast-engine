@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T06:24:29Z",
+  "generated_at_utc": "2027-01-01T06:44:48Z",
   "excluded_peers": [],
   "annual": [
     {
@@ -518,56 +518,56 @@
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-03-31",
-      "total_bridge_m": 984.1,
+      "total_bridge_m": 192.2,
       "ASSOCIATES_JV_VAR": -44.5,
       "NIE_VAR": 39.2,
       "NII_VAR": 110.5,
-      "NIR_VAR": 1188.4,
+      "NIR_VAR": 132.5,
       "OTHER_IMPAIRMENT_VAR": 93.0,
       "PCL_VAR": -94.1,
-      "TAX_VAR": -308.4
+      "TAX_VAR": -44.4
     },
     {
       "entity_id": "STAN",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-06-30",
-      "total_bridge_m": 1283.2,
+      "total_bridge_m": 610.3,
       "ASSOCIATES_JV_VAR": 30.5,
       "NIE_VAR": -115.8,
       "NII_VAR": 15.5,
-      "NIR_VAR": 1640.8,
+      "NIR_VAR": 743.6,
       "OTHER_IMPAIRMENT_VAR": 104.0,
       "PCL_VAR": 3.9,
-      "TAX_VAR": -395.7
+      "TAX_VAR": -171.4
     },
     {
       "entity_id": "STAN",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-09-30",
-      "total_bridge_m": 768.1,
+      "total_bridge_m": 35.2,
       "ASSOCIATES_JV_VAR": -36.5,
       "NIE_VAR": -58.8,
       "NII_VAR": 50.5,
-      "NIR_VAR": 1083.3,
+      "NIR_VAR": 106.1,
       "OTHER_IMPAIRMENT_VAR": 86.0,
       "PCL_VAR": -65.1,
-      "TAX_VAR": -291.4
+      "TAX_VAR": -47.1
     },
     {
       "entity_id": "STAN",
       "run_id": "FY25_PSEUDO_OOS",
       "scenario": "BASE",
       "period_end": "2025-12-31",
-      "total_bridge_m": -2650.2,
+      "total_bridge_m": -452.5,
       "ASSOCIATES_JV_VAR": -73.5,
       "NIE_VAR": -827.8,
       "NII_VAR": 261.5,
-      "NIR_VAR": -2769.4,
+      "NIR_VAR": 160.9,
       "OTHER_IMPAIRMENT_VAR": 84.0,
       "PCL_VAR": -25.1,
-      "TAX_VAR": 700.1
+      "TAX_VAR": -32.5
     }
   ]
 }

@@ -84,9 +84,9 @@ def test_pit_2026_11_06_gaap_ties(entity_id: str) -> None:
     _assert_gaap_ties(quarters, f"v_pit_2026_11_06[{entity_id}]")
 
 
-@pytest.mark.parametrize("entity_id", ENTITIES)
+@pytest.mark.parametrize("entity_id", ENTITIES + ("HSBC", "STAN"))
 def test_standalone_quarter_net_rev_magnitude(entity_id: str) -> None:
-    """Guard against 9M/12M YTD leakage into standalone quarters (e.g., C6 2023-09-30)."""
+    """Guard against 9M/12M YTD leakage into standalone quarters (e.g., C6, STAN C8)."""
     import statistics
 
     with duckdb.connect(str(DB_PATH), read_only=True) as con:

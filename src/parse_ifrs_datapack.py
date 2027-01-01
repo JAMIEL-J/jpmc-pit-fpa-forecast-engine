@@ -222,9 +222,13 @@ def _parse_stan_fy22(xlsx_path: Path) -> dict[tuple[str, str], dict[str, object]
     header = sr_rows[2]
     out: dict[tuple[str, str], dict[str, object]] = {}
     for c_idx, lbl in enumerate(header):
+        if not isinstance(lbl, str) or not lbl.strip().lower().startswith("3 months ended"):
+            continue
         p_end = _parse_any_date(lbl)
         if not p_end or p_end < MIN_PERIOD or p_end > "2022-12-31":
             continue
+        if (p_end, "NET_REV") in out:
+            raise ValueError(f"Duplicate STAN FY22 standalone quarter column for {p_end}: {lbl!r}")
         dt = datetime.strptime(p_end, "%Y-%m-%d")
         fy, fq = dt.year, (dt.month - 1) // 3 + 1
 

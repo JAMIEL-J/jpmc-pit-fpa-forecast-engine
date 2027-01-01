@@ -142,20 +142,24 @@ def export_all(
         for eid, run_id, fy, cutoff, fcst_ni, naive_ni, act_ni in bt_rows:
             base_err = (fcst_ni - act_ni) / act_ni * 100.0
             naive_err = (naive_ni - act_ni) / act_ni * 100.0
-            leaderboard.append(
-                {
-                    "entity_id": eid,
-                    "run_id": run_id,
-                    "fiscal_year": int(fy),
-                    "cutoff_date": str(cutoff),
-                    "base_core_fcst_ni_m": round(float(fcst_ni), 1),
-                    "naive_persistence_ni_m": round(float(naive_ni), 1),
-                    "reported_actual_ni_m": round(float(act_ni), 1),
-                    "base_err_pct": round(float(base_err), 2),
-                    "naive_err_pct": round(float(naive_err), 2),
-                    "beat_naive": bool(abs(base_err) < abs(naive_err)),
-                }
-            )
+            rec = {
+                "entity_id": eid,
+                "run_id": run_id,
+                "fiscal_year": int(fy),
+                "cutoff_date": str(cutoff),
+                "base_core_fcst_ni_m": round(float(fcst_ni), 1),
+                "naive_persistence_ni_m": round(float(naive_ni), 1),
+                "reported_actual_ni_m": round(float(act_ni), 1),
+                "base_err_pct": round(float(base_err), 2),
+                "naive_err_pct": round(float(naive_err), 2),
+                "beat_naive": bool(abs(base_err) < abs(naive_err)),
+            }
+            if eid in ("HSBC", "STAN"):
+                rec["pit_basis_note"] = (
+                    "Restated IR Data Pack basis (not strict filing_date PiT): historical pre-cutoff "
+                    "quarters include restated comparatives published after cutoff_date."
+                )
+            leaderboard.append(rec)
 
         # Accumulate unrounded floats first, then round once at serialization (fixes H1 drift)
         vb_rows = con.execute(
