@@ -1,10 +1,12 @@
-# Point-in-Time Bank FP&A Forecast & Variance Engine
+# Vintageline
+
+**Point-in-Time Bank FP&A Forecast & Variance Engine** · [Live App](https://vintageline.pages.dev/)
 
 Most multi-bank financial models break the moment you put a US bank next to a UK bank.
 
 You can't subtract US GAAP CECL provisions from IFRS 9 credit losses and pretend they measure the same thing. You also can't translate a GBP bank's income statement and balance sheet at the same FX rate without warping every ratio in the table.
 
-I built this repo to handle those gaps properly. It pulls filings across **11 G-SIB peers** (6 US GAAP, 5 UK IFRS 9) over **19 quarters** (`2022-03-31` to `2026-09-30`), keeps accounting regimes and currencies separated, builds formula-auditable 6-tab Excel models, and runs automated weekly checks via GitHub Actions.
+I built **Vintageline** to handle those gaps properly. It pulls filings across **11 G-SIB peers** (6 US GAAP, 5 UK IFRS 9) over **19 quarters** (`2022-03-31` to `2026-09-30`), keeps accounting regimes and currencies separated, builds formula-auditable 6-tab Excel models, and runs automated weekly checks via GitHub Actions.
 
 ## What's Inside
 
