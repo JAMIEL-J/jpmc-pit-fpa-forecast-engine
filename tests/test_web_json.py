@@ -106,8 +106,10 @@ def test_json_matches_duckdb_totals_within_1m() -> None:
     for ann in vb_data["annual"]:
         eid = ann["entity_id"]
         expected_tot = 0.0
-        for comp in ("NII_VAR", "NIR_VAR", "NIE_COMP_VAR", "NIE_OTHER_VAR", "PCL_VAR", "TAX_VAR", "ONE_OFF_VAR"):
-            assert abs(ann[comp] - db_bridge[(eid, comp)]) <= 0.1, f"{eid} {comp} drift"
+        for comp, val in ann.items():
+            if not comp.endswith("_VAR"):
+                continue
+            assert abs(val - db_bridge[(eid, comp)]) <= 0.1, f"{eid} {comp} drift"
             expected_tot += db_bridge[(eid, comp)]
         assert abs(ann["total_bridge_m"] - expected_tot) <= 0.1, f"{eid} total_bridge_m drift"
 

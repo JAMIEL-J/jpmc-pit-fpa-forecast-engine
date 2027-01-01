@@ -154,7 +154,10 @@ def export_workbook_preview(
     return out_file
 
 
-def export_previews(entities: list[str] | tuple[str, ...] = ENTITIES) -> dict[str, int]:
+ALL_PREVIEW_ENTITIES = (*ENTITIES, "HSBC", "STAN")
+
+
+def export_previews(entities: list[str] | tuple[str, ...] = ALL_PREVIEW_ENTITIES) -> dict[str, int]:
     """Export preview JSON files for multiple entities and return byte sizes."""
     stats: dict[str, int] = {}
     for eid in entities:
@@ -167,7 +170,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Export Excel preview JSONs for web dashboard.")
     parser.add_argument(
         "--entity",
-        choices=(*ENTITIES, "ALL"),
+        choices=(*ALL_PREVIEW_ENTITIES, "ALL"),
         default="ALL",
         help="Target entity preview to export (default: ALL).",
     )
@@ -176,7 +179,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 if __name__ == "__main__":
     args = _parse_args()
-    targets = list(ENTITIES) if args.entity == "ALL" else [args.entity]
+    targets = list(ALL_PREVIEW_ENTITIES) if args.entity == "ALL" else [args.entity]
     stats = export_previews(targets)
     print(f"Exported Excel preview JSONs to {PREVIEW_DIR}:")
     for eid, size_b in stats.items():

@@ -108,3 +108,41 @@ def test_regime_comparison_warning() -> None:
     warning = comparison_warning("US_GAAP", "IFRS")
     assert warning is not None
     assert "CECL" in warning and "IFRS 9" in warning
+
+
+@pytest.mark.parametrize("entity_id", IFRS_ENTITIES)
+def test_ifrs_excel_and_bridge_parity(entity_id: str) -> None:
+    """HSBC & STAN workbooks must have 0 errors, 12/12 PASS checks, and match DuckDB within $0.5M."""
+    from datetime import date
+    import openpyxl
+
+    root = Path(__file__).resolve().parent.parent
+    wb = openpyxl.load_workbook(root / "output" / f"{entity_id}_FY25_FY26_FPA_Model.xlsx", data_only=True)
+    ws_chk = wb["06_Checks"]
+    statuses = [ws_chk.cell(row=r, column=4).value for r in range(5, 17)]
+    assert all(s == "PASS" for s in statuses), f"[{entity_id}] checks failed: {statuses}"
+    assert ws_chk.cell(row=18, column=4).value == "PASS"
+
+    ws_f = wb["04_Model_Forecast"]
+    with duckdb.connect(str(DB_PATH), read_only=True) as con:
+        db = {
+            (r, s, t, m): float(v)
+            for r, s, t, m, v in con.execute(
+                "SELECT run_id, scenario, target_period, metric_id, forecast_usd_m FROM forecast_runs WHERE entity_id=?;",
+                [entity_id],
+            ).fetchall()
+        }
+    cols = [
+        (3, "FY25_PSEUDO_OOS", "BASE", date(2025, 3, 31)),
+        (4, "FY25_PSEUDO_OOS", "BASE", date(2025, 6, 30)),
+        (5, "FY25_PSEUDO_OOS", "BASE", date(2025, 9, 30)),
+        (6, "FY25_PSEUDO_OOS", "BASE", date(2025, 12, 31)),
+        (8, "FY26_9P3_ROLLING", "BEAR", date(2026, 12, 31)),
+        (9, "FY26_9P3_ROLLING", "BASE", date(2026, 12, 31)),
+        (10, "FY26_9P3_ROLLING", "BULL", date(2026, 12, 31)),
+    ]
+    for row_idx, mid in ((26, "PCL"), (29, "PTI"), (31, "NET_INC")):
+        for col_idx, run_id, scen, tgt in cols:
+            xl_v = float(ws_f.cell(row=row_idx, column=col_idx).value)
+            py_v = db[(run_id, scen, tgt, mid)]
+            assert abs(xl_v - py_v) <= 0.5, f"[{entity_id}] {run_id} {scen} {tgt} {mid}: xl={xl_v} py={py_v}"

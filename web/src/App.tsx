@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { BacktestSection } from './components/BacktestSection';
 import { ExcelPreview } from './components/ExcelPreview';
 import { PeerComparison } from './components/PeerComparison';
@@ -11,7 +11,6 @@ import type {
   VarianceBridges,
   WorkbookPreview,
 } from './types';
-import { formatPctFromRatio, formatUsdM } from './utils/format';
 
 export type Region = 'US' | 'UK';
 type UkEntityId = 'HSBC' | 'STAN';
@@ -61,15 +60,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (region !== 'US') return;
+    const targetId = region === 'UK' ? selectedUkEntity : selectedEntity;
     let active = true;
     setPreviewLoading(true);
     setPreviewError(null);
-    fetch(`/data/preview/${selectedEntity}.json`)
+    fetch(`/data/preview/${targetId}.json`)
       .then(async (res) => {
         if (!res.ok) {
           throw new Error(
-            `Could not load /data/preview/${selectedEntity}.json (${res.status})`
+            `Could not load /data/preview/${targetId}.json (${res.status})`
           );
         }
         const json = (await res.json()) as WorkbookPreview;
@@ -87,18 +86,13 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [selectedEntity, region]);
+  }, [selectedEntity, selectedUkEntity, region]);
 
   const isUk = region === 'UK';
-  const downloadUrl = isUk
-    ? `${RAW_REPO_BASE}/data/ifrs/${selectedUkEntity.toLowerCase()}_quarterly.csv`
-    : `${RAW_REPO_BASE}/output/${selectedEntity}_FY25_FY26_FPA_Model.xlsx`;
+  const activeAnyEntity = (isUk ? selectedUkEntity : selectedEntity) as EntityId;
+  const downloadUrl = `${RAW_REPO_BASE}/output/${activeAnyEntity}_FY25_FY26_FPA_Model.xlsx`;
   const generatedAt =
-    peers?.generated_at_utc ?? preview?.generated_at_utc ?? '—';
-
-  const activeUkPeer = peers?.peers.find(
-    (p) => (p.entity_id as string) === selectedUkEntity
-  );
+    preview?.generated_at_utc ?? peers?.generated_at_utc ?? '—';
 
   return (
     <div className="min-h-screen bg-[#F7F6F3] text-[#2F3437]">
@@ -197,7 +191,7 @@ export default function App() {
               className="inline-flex items-center gap-2 rounded-md bg-[#111111] px-3.5 py-2 text-[12px] font-medium text-[#FFFFFF] transition-all hover:bg-[#333333] active:scale-[0.98]"
             >
               <Download className="h-3.5 w-3.5" strokeWidth={2} />
-              {isUk ? 'Download CSV' : 'Download .xlsx'}
+              Download .xlsx
             </a>
           </div>
         </div>
@@ -205,125 +199,33 @@ export default function App() {
 
       {/* Main Content — Fully Scoped to Selected Region */}
       <main className="mx-auto max-w-[1360px] space-y-6 px-6 py-8">
-        {isUk ? (
-          <>
-            {/* Selected UK Bank IFRS 9 Snapshot Card */}
-            <section className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FFFFFF]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAEAEA] px-6 py-4">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#111111]">
-                    {selectedUkEntity === 'HSBC'
-                      ? 'HSBC Holdings plc'
-                      : 'Standard Chartered PLC'}{' '}
-                    ({selectedUkEntity})
-                  </h2>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#EDF3EC] px-2.5 py-0.5 text-[10px] font-semibold text-[#346538]">
-                    <CheckCircle2 className="h-3 w-3" strokeWidth={2} />
-                    19 qtrs · $0.00M bridged ties
-                  </span>
-                </div>
-                <span className="text-[11px] text-[#787774]">
-                  Official IR Data Packs (2022–Q3&apos;26)
-                </span>
-              </div>
+        <div className="animate-reveal">
+          <ExcelPreview
+            preview={preview}
+            loading={previewLoading}
+            error={previewError}
+          />
+        </div>
 
-              {activeUkPeer && (
-                <div className="grid grid-cols-2 divide-y divide-[#EAEAEA] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-                  <div className="px-6 py-5">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#787774]">
-                      FY25 Net Rev
-                    </p>
-                    <p className="mt-1 text-[20px] font-semibold text-[#111111] tabular-nums">
-                      {formatUsdM(activeUkPeer.fy25_net_rev_m)}
-                    </p>
-                  </div>
-                  <div className="px-6 py-5">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#787774]">
-                      Efficiency Ratio
-                    </p>
-                    <p className="mt-1 text-[20px] font-semibold text-[#111111] tabular-nums">
-                      {formatPctFromRatio(activeUkPeer.efficiency_ratio)}
-                    </p>
-                  </div>
-                  <div className="px-6 py-5">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#787774]">
-                      ECL / Net Rev
-                    </p>
-                    <p className="mt-1 text-[20px] font-semibold text-[#111111] tabular-nums">
-                      {formatPctFromRatio(activeUkPeer.credit_cost_ratio)}
-                    </p>
-                  </div>
-                  <div className="px-6 py-5">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#787774]">
-                      Latest Data Pack
-                    </p>
-                    <p className="mt-1 text-[16px] font-semibold text-[#111111] tabular-nums">
-                      {activeUkPeer.latest_period_end}
-                    </p>
-                    <p className="text-[11px] text-[#787774] tabular-nums">
-                      Released {activeUkPeer.latest_filing_date}
-                    </p>
-                  </div>
-                </div>
-              )}
+        <div className="animate-reveal" style={{ animationDelay: '60ms' }}>
+          <PeerComparison
+            data={peers}
+            region={region}
+            selectedEntity={selectedEntity}
+            onSelectEntity={setSelectedEntity}
+            onSelectUkEntity={setSelectedUkEntity}
+            selectedUkEntity={selectedUkEntity}
+          />
+        </div>
 
-              {peers?.comparison_warning && (
-                <div className="flex items-start gap-2 border-t border-[#EAEAEA] bg-[#FBF3DB]/70 px-6 py-3 text-[11px] leading-relaxed text-[#956400]">
-                  <AlertTriangle
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                    strokeWidth={2}
-                  />
-                  <span>
-                    {peers.comparison_warning} Live-formula Excel forecast
-                    workbooks and backtest bridges currently cover the 6 US
-                    GAAP banks; switch the top slicer to{' '}
-                    <strong>US Banks</strong> to inspect those workbooks.
-                  </span>
-                </div>
-              )}
-            </section>
-
-            {/* UK-only Peer Comparison Matrix */}
-            <PeerComparison
-              data={peers}
-              region="UK"
-              selectedEntity={selectedEntity}
-              onSelectEntity={setSelectedEntity}
-              onSelectUkEntity={setSelectedUkEntity}
-              selectedUkEntity={selectedUkEntity}
-            />
-          </>
-        ) : (
-          <>
-            <div className="animate-reveal">
-              <ExcelPreview
-                preview={preview}
-                loading={previewLoading}
-                error={previewError}
-              />
-            </div>
-
-            <div className="animate-reveal" style={{ animationDelay: '60ms' }}>
-              <PeerComparison
-                data={peers}
-                region="US"
-                selectedEntity={selectedEntity}
-                onSelectEntity={setSelectedEntity}
-                onSelectUkEntity={setSelectedUkEntity}
-                selectedUkEntity={selectedUkEntity}
-              />
-            </div>
-
-            <div className="animate-reveal" style={{ animationDelay: '120ms' }}>
-              <BacktestSection
-                leaderboard={leaderboard}
-                bridges={bridges}
-                sigItems={sigItems}
-                selectedEntity={selectedEntity}
-              />
-            </div>
-          </>
-        )}
+        <div className="animate-reveal" style={{ animationDelay: '120ms' }}>
+          <BacktestSection
+            leaderboard={leaderboard}
+            bridges={bridges}
+            sigItems={sigItems}
+            selectedEntity={activeAnyEntity}
+          />
+        </div>
       </main>
 
       {/* Minimal Governance Footer */}

@@ -36,6 +36,15 @@ All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Per
 | **GS** | 6,686.5 | 12,926.1 | 14,698.4 | 12,647.0 | 17,176.0 |
 | **MS** | 6,615.5 | 12,077.6 | 13,791.3 | 11,801.8 | 17,025.0 |
 
+### UK / IFRS 9 Peers — FY25 Scenario Range vs. Naive Persistence (`NET_INC`, $M, `IFRS_9` / USD)
+
+| Entity | FY25 `BEAR` ($M) | FY25 `BASE` ($M) | FY25 `BULL` ($M) | Naive Persistence ($M) | FY25 Reported Actual ($M) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **HSBC** | 16,734.7 | 24,704.2 | 26,770.3 | 24,636.0 | 23,131.0 |
+| **STAN** | 3,000.0 | 4,711.7 | 5,171.9 | 4,454.0 | 5,097.0 |
+
+*Note: `HSBC` and `STAN` run via `src/ifrs_pipeline.py` (total-`NIE` inflation path, explicit `OTHER_IMPAIRMENT` & `ASSOCIATES_JV` pre-`PTI` bridge, `Comp Ratio = N/A — not disclosed quarterly`).*
+
 *Core-vs-Core comparison for JPM FY25 (stripping Q4 '25 `$2,200M` Apple Card provision net of 21% tax, `Core Actual = $58,786.0M`):* `BASE` Forecast (`$50,946.6M`) error is **`-13.3%`** vs. Naive (`$51,185.8M`) **`-12.9%`**.
 
 ### JPM FY25 Variance Bridge: Core Operational vs. One-Offs ($M)
@@ -88,7 +97,7 @@ All 6 US G-SIBs pass the strict **`$1.5M`** GAAP tie gate across all 19 quarters
    - **`C` and `WFC`** use `IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest` (pre-NCI / continuing ops) and **`MS`** uses `ProfitLoss`, whereas **`JPM`**, **`BAC`**, and **`GS`** use `NetIncomeLoss` so `PTI - TAX == NET_INC` ties exactly across all 19 quarters.
    - **`BAC` Jan 2026 Form 8-K (PAM / ITC Accounting Change):** Effective Q4 2025, Bank of America retrospectively adopted the proportional amortization method (PAM) for affordable housing and eligible wind renewable energy tax-credit investments (reclassifying `~$0.9B–$1.0B/qtr` from `NIR` Other Income to `TAX` Income Tax Expense, immaterial `NET_INC` impact) and changed solar ITC recognition timing. Comparative FY23 Q4 splices are skipped by `ingest_sec_xbrl.py`, and FY25 Q4 pairs FY25 `10-K` (`2026-02-25`) with restated 9M25 (`2026-10-30`). Note that `BAC` `FY25_PSEUDO_OOS` compares the pre-PAM 2024 baseline against post-PAM FY25 actuals (documented in `variance_bridges.json` `basis_note` and `BAC` `01_Exec_Summary`).
    - **`C` comparative row count:** `321` rows (vs. `324` for `JPM`/`WFC`/`MS`) due to 3 omitted comparative rows on an earlier filing; all 19 standalone quarters (`2022-03-31`–`2026-09-30`) are complete and pass `$0.0000M` GAAP ties.
-   - IFRS 9 (`HSBC`, `STAN`) CSVs in `data/ifrs/` are **v2 placeholder templates (0 populated rows)**.
+   - **IFRS 9 (`HSBC`, `STAN`):** Active 19-quarter datasets (`2022-03-31`–`2026-09-30`) ingested from official IR Data Packs via `src/parse_ifrs_datapack.py` + `src/ingest_ifrs_csv.py`, with full 6-tab live-formula Excel workbooks via `src/ifrs_pipeline.py`.
 3. **Un-calibrated Driver Coefficients:** `nii_rate_sens_per_pp` (`0.035` in `BULL`/`BEAR`, `0.0` in `BASE`) and `pcl_unrate_mult` (`0.35`) are heuristic parameters rather than balance-sheet repricing or ASC 326 vintage loss models.
 
 ---

@@ -57,12 +57,13 @@ def test_fy26_rolling_only_forecasts_q4(entity_id: str) -> None:
 
 
 def test_forecast_runs_gaap_identities_and_monotonic_stress() -> None:
-    """Every row in forecast_runs must tie under GAAP and maintain BEAR >= BASE >= BULL on PCL."""
+    """Every US GAAP row in forecast_runs must tie under GAAP and maintain BEAR >= BASE >= BULL on PCL."""
     with duckdb.connect(str(DB_PATH), read_only=True) as con:
         df = con.execute(
             """
             SELECT run_id, entity_id, scenario, target_period, metric_id, forecast_usd_m
-            FROM forecast_runs;
+            FROM forecast_runs
+            WHERE entity_id IN ('JPM', 'BAC', 'C', 'WFC', 'GS', 'MS');
             """
         ).df()
 

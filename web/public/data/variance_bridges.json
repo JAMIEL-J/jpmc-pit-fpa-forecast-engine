@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T05:52:27Z",
+  "generated_at_utc": "2027-01-01T06:13:19Z",
   "excluded_peers": [],
   "annual": [
     {
@@ -86,6 +86,34 @@
       "ONE_OFF_VAR": 0.0,
       "PCL_VAR": -191.0,
       "TAX_VAR": -1284.6
+    },
+    {
+      "entity_id": "HSBC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "FY25",
+      "total_bridge_m": -1573.2,
+      "ASSOCIATES_JV_VAR": 2046.0,
+      "NIE_VAR": -2516.9,
+      "NII_VAR": 1962.0,
+      "NIR_VAR": -2033.4,
+      "OTHER_IMPAIRMENT_VAR": 0.0,
+      "PCL_VAR": -645.6,
+      "TAX_VAR": -385.4
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "FY25",
+      "total_bridge_m": 385.3,
+      "ASSOCIATES_JV_VAR": -124.0,
+      "NIE_VAR": -963.0,
+      "NII_VAR": 438.0,
+      "NIR_VAR": 1143.1,
+      "OTHER_IMPAIRMENT_VAR": 367.0,
+      "PCL_VAR": -180.4,
+      "TAX_VAR": -295.4
     }
   ],
   "quarterly": [
@@ -428,6 +456,118 @@
       "ONE_OFF_VAR": 0.0,
       "PCL_VAR": 21.5,
       "TAX_VAR": -623.3
+    },
+    {
+      "entity_id": "HSBC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-03-31",
+      "total_bridge_m": -1154.1,
+      "ASSOCIATES_JV_VAR": 846.8,
+      "NIE_VAR": 375.8,
+      "NII_VAR": 94.0,
+      "NIR_VAR": -2738.6,
+      "OTHER_IMPAIRMENT_VAR": -0.0,
+      "PCL_VAR": -74.9,
+      "TAX_VAR": 342.8
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-03-31",
+      "total_bridge_m": 984.1,
+      "ASSOCIATES_JV_VAR": -44.5,
+      "NIE_VAR": 39.2,
+      "NII_VAR": 110.5,
+      "NIR_VAR": 1188.4,
+      "OTHER_IMPAIRMENT_VAR": 93.0,
+      "PCL_VAR": -94.1,
+      "TAX_VAR": -308.4
+    },
+    {
+      "entity_id": "HSBC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-06-30",
+      "total_bridge_m": -1258.0,
+      "ASSOCIATES_JV_VAR": -128.2,
+      "NIE_VAR": -442.2,
+      "NII_VAR": 311.0,
+      "NIR_VAR": -865.1,
+      "OTHER_IMPAIRMENT_VAR": -0.0,
+      "PCL_VAR": -263.9,
+      "TAX_VAR": 130.5
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-06-30",
+      "total_bridge_m": 1283.2,
+      "ASSOCIATES_JV_VAR": 30.5,
+      "NIE_VAR": -115.8,
+      "NII_VAR": 15.5,
+      "NIR_VAR": 1640.8,
+      "OTHER_IMPAIRMENT_VAR": 104.0,
+      "PCL_VAR": 3.9,
+      "TAX_VAR": -395.7
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-09-30",
+      "total_bridge_m": 768.1,
+      "ASSOCIATES_JV_VAR": -36.5,
+      "NIE_VAR": -58.8,
+      "NII_VAR": 50.5,
+      "NIR_VAR": 1083.3,
+      "OTHER_IMPAIRMENT_VAR": 86.0,
+      "PCL_VAR": -65.1,
+      "TAX_VAR": -291.4
+    },
+    {
+      "entity_id": "HSBC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-09-30",
+      "total_bridge_m": -61.8,
+      "ASSOCIATES_JV_VAR": 624.8,
+      "NIE_VAR": -1598.2,
+      "NII_VAR": 569.0,
+      "NIR_VAR": 902.0,
+      "OTHER_IMPAIRMENT_VAR": -0.0,
+      "PCL_VAR": -206.9,
+      "TAX_VAR": -352.5
+    },
+    {
+      "entity_id": "HSBC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-12-31",
+      "total_bridge_m": 900.7,
+      "ASSOCIATES_JV_VAR": 702.8,
+      "NIE_VAR": -852.2,
+      "NII_VAR": 988.0,
+      "NIR_VAR": 668.3,
+      "OTHER_IMPAIRMENT_VAR": -0.0,
+      "PCL_VAR": -99.9,
+      "TAX_VAR": -506.2
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY25_PSEUDO_OOS",
+      "scenario": "BASE",
+      "period_end": "2025-12-31",
+      "total_bridge_m": -2650.2,
+      "ASSOCIATES_JV_VAR": -73.5,
+      "NIE_VAR": -827.8,
+      "NII_VAR": 261.5,
+      "NIR_VAR": -2769.4,
+      "OTHER_IMPAIRMENT_VAR": 84.0,
+      "PCL_VAR": -25.1,
+      "TAX_VAR": 700.1
     }
   ]
 }

@@ -70,8 +70,8 @@ export function BacktestSection({
   const maxAbsBridge = useMemo(() => {
     if (!entityBridge) return 1;
     const vals = [
-      ...BRIDGE_COMPONENTS.map((c) => Math.abs(entityBridge[c.key])),
-      Math.abs(entityBridge.total_bridge_m),
+      ...BRIDGE_COMPONENTS.map((c) => Math.abs(entityBridge[c.key] ?? 0)),
+      Math.abs(entityBridge.total_bridge_m ?? 0),
     ];
     return Math.max(...vals, 1);
   }, [entityBridge]);
@@ -230,12 +230,12 @@ export function BacktestSection({
                 {[
                   ...BRIDGE_COMPONENTS.map((c) => ({
                     label: c.label,
-                    value: entityBridge[c.key],
+                    value: entityBridge[c.key] ?? 0,
                     isTotal: false,
                   })),
                   {
                     label: 'TOTAL_BRIDGE',
-                    value: entityBridge.total_bridge_m,
+                    value: entityBridge.total_bridge_m ?? 0,
                     isTotal: true,
                   },
                 ].map((item) => {

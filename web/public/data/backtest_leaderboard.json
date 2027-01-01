@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T05:52:27Z",
+  "generated_at_utc": "2027-01-01T06:13:19Z",
   "excluded_peers": [],
   "records": [
     {
@@ -75,6 +75,30 @@
       "beat_naive": true
     },
     {
+      "entity_id": "HSBC",
+      "run_id": "FY24_ROLLING_ORIGIN",
+      "fiscal_year": 2024,
+      "cutoff_date": "2023-12-31",
+      "base_core_fcst_ni_m": 28154.6,
+      "naive_persistence_ni_m": 28998.0,
+      "reported_actual_ni_m": 24999.0,
+      "base_err_pct": 12.62,
+      "naive_err_pct": 16.0,
+      "beat_naive": true
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY24_ROLLING_ORIGIN",
+      "fiscal_year": 2024,
+      "cutoff_date": "2023-12-31",
+      "base_core_fcst_ni_m": 6220.3,
+      "naive_persistence_ni_m": 5426.0,
+      "reported_actual_ni_m": 4042.0,
+      "base_err_pct": 53.89,
+      "naive_err_pct": 34.24,
+      "beat_naive": false
+    },
+    {
       "entity_id": "JPM",
       "run_id": "FY25_PSEUDO_OOS",
       "fiscal_year": 2025,
@@ -144,6 +168,30 @@
       "reported_actual_ni_m": 17025.0,
       "base_err_pct": -29.06,
       "naive_err_pct": -30.68,
+      "beat_naive": true
+    },
+    {
+      "entity_id": "HSBC",
+      "run_id": "FY25_PSEUDO_OOS",
+      "fiscal_year": 2025,
+      "cutoff_date": "2024-12-31",
+      "base_core_fcst_ni_m": 24704.2,
+      "naive_persistence_ni_m": 24636.0,
+      "reported_actual_ni_m": 23131.0,
+      "base_err_pct": 6.8,
+      "naive_err_pct": 6.51,
+      "beat_naive": false
+    },
+    {
+      "entity_id": "STAN",
+      "run_id": "FY25_PSEUDO_OOS",
+      "fiscal_year": 2025,
+      "cutoff_date": "2024-12-31",
+      "base_core_fcst_ni_m": 4711.7,
+      "naive_persistence_ni_m": 4454.0,
+      "reported_actual_ni_m": 5097.0,
+      "base_err_pct": -7.56,
+      "naive_err_pct": -12.62,
       "beat_naive": true
     }
   ]
