@@ -27,8 +27,45 @@ type RunState = 'idle' | 'running' | 'failed';
 
 interface WorkflowRunStatus {
   state: RunState;
+  label: string;
   lastRunAt: string | null;
   url: string | null;
+}
+
+function parsePeriodsFromSummary(raw: unknown): {
+  map: Record<string, string>;
+  maxPeriod: string;
+} {
+  const map: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object') return { map, maxPeriod: '—' };
+  const container = raw as { peers?: unknown; records?: unknown };
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray(container.peers)
+      ? container.peers
+      : Array.isArray(container.records)
+        ? container.records
+        : [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as {
+      entity_id?: unknown;
+      latest_period_end?: unknown;
+      latest_period?: unknown;
+    };
+    const eid = typeof row.entity_id === 'string' ? row.entity_id : null;
+    const p =
+      typeof row.latest_period_end === 'string' && row.latest_period_end
+        ? row.latest_period_end
+        : typeof row.latest_period === 'string' && row.latest_period
+          ? row.latest_period
+          : null;
+    if (eid && p) map[eid] = p;
+  }
+  const vals = Object.values(map);
+  const maxPeriod =
+    vals.length === 0 ? '—' : vals.reduce((a, b) => (a >= b ? a : b));
+  return { map, maxPeriod };
 }
 
 function readSeenPeriods(): Record<string, string> | null {
@@ -79,32 +116,20 @@ export default function App() {
   const [newQuarters, setNewQuarters] = useState<string[]>([]);
   const [runStatus, setRunStatus] = useState<WorkflowRunStatus>({
     state: 'idle',
+    label: 'checking…',
     lastRunAt: null,
     url: null,
   });
   const [checkingUpdates, setCheckingUpdates] = useState<boolean>(false);
   const [upToDateToast, setUpToDateToast] = useState<string | null>(null);
 
-  const currentPeriodsMap = useMemo<Record<string, string>>(() => {
-    const map: Record<string, string> = {};
-    if (!peers) return map;
-    for (const p of peers.peers) {
-      map[p.entity_id] = p.latest_period_end;
-    }
-    return map;
-  }, [peers]);
-
-  const maxLatestPeriod = useMemo<string>(() => {
-    const vals = Object.values(currentPeriodsMap);
-    if (vals.length === 0) return '—';
-    return vals.reduce((a, b) => (a >= b ? a : b));
-  }, [currentPeriodsMap]);
+  const { map: currentPeriodsMap, maxPeriod: maxLatestPeriod } = useMemo(
+    () => parsePeriodsFromSummary(peers),
+    [peers]
+  );
 
   const evaluateSeenPeriods = useCallback((summary: PeersSummary): string[] => {
-    const nextMap: Record<string, string> = {};
-    for (const p of summary.peers) {
-      nextMap[p.entity_id] = p.latest_period_end;
-    }
+    const { map: nextMap } = parsePeriodsFromSummary(summary);
     const stored = readSeenPeriods();
     if (!stored) {
       // First visit: silently seed localStorage so no false banner appears.
@@ -113,10 +138,10 @@ export default function App() {
       return [];
     }
     const bumped: string[] = [];
-    for (const p of summary.peers) {
-      const prev = stored[p.entity_id];
-      if (prev && p.latest_period_end > prev) {
-        bumped.push(`${p.entity_id} ${p.latest_period_end}`);
+    for (const [eid, latest] of Object.entries(nextMap)) {
+      const prev = stored[eid];
+      if (prev && latest > prev) {
+        bumped.push(`${eid} ${latest}`);
       }
     }
     setNewQuarters(bumped);
@@ -129,15 +154,23 @@ export default function App() {
         headers: { Accept: 'application/vnd.github+json' },
       });
       if (!res.ok) {
-        const fallback: WorkflowRunStatus = {
-          state: 'idle',
+        const label =
+          res.status === 404
+            ? 'workflow not found on main'
+            : res.status === 403
+              ? 'GitHub API rate-limited'
+              : `GitHub API error (${res.status})`;
+        const errStatus: WorkflowRunStatus = {
+          state: res.status === 403 ? 'idle' : 'failed',
+          label,
           lastRunAt: null,
           url: null,
         };
-        setRunStatus(fallback);
-        return fallback;
+        setRunStatus(errStatus);
+        return errStatus;
       }
       const data = (await res.json()) as {
+        total_count?: number;
         workflow_runs?: Array<{
           status?: string;
           conclusion?: string | null;
@@ -147,9 +180,10 @@ export default function App() {
         }>;
       };
       const latest = data.workflow_runs?.[0];
-      if (!latest) {
+      if (data.total_count === 0 || !latest) {
         const empty: WorkflowRunStatus = {
           state: 'idle',
+          label: 'not yet run',
           lastRunAt: null,
           url: null,
         };
@@ -165,9 +199,14 @@ export default function App() {
         latest.conclusion != null &&
         latest.conclusion !== 'success' &&
         latest.conclusion !== 'skipped';
+      const ts = latest.updated_at ?? latest.created_at ?? null;
+      const outcome = isRunning
+        ? (latest.status ?? 'in_progress')
+        : (latest.conclusion ?? latest.status ?? 'completed');
       const next: WorkflowRunStatus = {
         state: isRunning ? 'running' : isFailed ? 'failed' : 'idle',
-        lastRunAt: latest.updated_at ?? latest.created_at ?? null,
+        label: `${outcome} · ${formatRunTime(ts)}`,
+        lastRunAt: ts,
         url: latest.html_url ?? null,
       };
       setRunStatus(next);
@@ -175,6 +214,7 @@ export default function App() {
     } catch {
       const fallback: WorkflowRunStatus = {
         state: 'idle',
+        label: 'GitHub API unreachable',
         lastRunAt: null,
         url: null,
       };
@@ -196,19 +236,21 @@ export default function App() {
         setPeers(fresh);
         const bumped = evaluateSeenPeriods(fresh);
         if (bumped.length === 0) {
-          const latestMax = fresh.peers
-            .map((p) => p.latest_period_end)
-            .reduce((a, b) => (a >= b ? a : b), '—');
-          const lastTs = formatRunTime(wf.lastRunAt);
+          const { maxPeriod } = parsePeriodsFromSummary(fresh);
+          const displayMax = maxPeriod !== '—' ? maxPeriod : maxLatestPeriod;
           setUpToDateToast(
-            `Up to date — no new quarters released. All banks are on the latest available quarter (${latestMax}). Last checked: ${lastTs}.`
+            `Up to date — no new quarters released. All banks are on the latest available quarter (${displayMax}). Workflow status: ${wf.label}.`
           );
         }
+      } else {
+        setUpToDateToast(
+          `Could not re-fetch peers_summary.json (HTTP ${pRes.status}). Latest loaded quarter: ${maxLatestPeriod}. Workflow status: ${wf.label}.`
+        );
       }
     } finally {
       setCheckingUpdates(false);
     }
-  }, [evaluateSeenPeriods, pollWorkflowRun]);
+  }, [evaluateSeenPeriods, maxLatestPeriod, pollWorkflowRun]);
 
   const handleDismissNewQuarters = useCallback(() => {
     if (Object.keys(currentPeriodsMap).length > 0) {
@@ -307,7 +349,7 @@ export default function App() {
                 type="button"
                 onClick={handleCheckUpdates}
                 disabled={checkingUpdates}
-                title={`All banks latest quarter: ${maxLatestPeriod} · Last workflow run: ${formatRunTime(runStatus.lastRunAt)}`}
+                title={`All banks latest quarter: ${maxLatestPeriod} · Workflow status: ${runStatus.label}`}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-medium text-[#2F3437] transition-colors hover:border-[#D4D3CE] hover:bg-[#FFFFFF] disabled:opacity-60"
               >
                 <span
@@ -326,9 +368,7 @@ export default function App() {
                       ? 'Refresh failed'
                       : 'Check for updates'}
                 </span>
-                <span className="text-[#9B9A97]">
-                  · {formatRunTime(runStatus.lastRunAt)}
-                </span>
+                <span className="text-[#9B9A97]">· {runStatus.label}</span>
                 <RefreshCw
                   className={`h-3 w-3 text-[#787774] ${
                     checkingUpdates ? 'animate-spin' : ''
