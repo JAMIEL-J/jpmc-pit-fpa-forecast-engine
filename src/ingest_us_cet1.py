@@ -260,7 +260,7 @@ def main() -> None:
         existing = {
             (eid, str(pe))
             for eid, pe in con.execute(
-                "SELECT entity_id, period_end FROM raw_balance_sheet_items WHERE metric_id='CET1_RATIO' AND accounting_std='US_GAAP';"
+                "SELECT entity_id, period_end FROM raw_balance_sheet_items WHERE metric_id='CET1_RATIO' AND accounting_std='US_GAAP' AND value IS NOT NULL;"
             ).fetchall()
         }
 
@@ -340,11 +340,12 @@ def main() -> None:
             """
             SELECT entity_id, COUNT(DISTINCT period_end), MIN(value), MAX(value)
             FROM raw_balance_sheet_items
-            WHERE metric_id='CET1_RATIO' AND accounting_std='US_GAAP'
+            WHERE metric_id='CET1_RATIO' AND accounting_std='US_GAAP' AND value IS NOT NULL
             GROUP BY entity_id ORDER BY entity_id;
             """
         ).fetchall():
-            print(f"  {eid:4s}: {cnt}/19 | range={min_v*100:.2f}%..{max_v*100:.2f}%")
+            rng = f"{min_v*100:.2f}%..{max_v*100:.2f}%" if (min_v is not None and max_v is not None) else "N/A"
+            print(f"  {eid:4s}: {cnt}/19 | range={rng}")
 
 
 if __name__ == "__main__":
