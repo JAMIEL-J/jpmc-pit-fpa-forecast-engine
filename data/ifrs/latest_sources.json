@@ -1,0 +1,10 @@
+{
+  "HSBC": {
+    "url": "https://www.hsbc.com/-/files/hsbc/investors/hsbc-results/2026/3q/pdfs/hsbc-holdings-plc/261027-3q-2026-data-pack-excel-file.xlsx",
+    "period_end": "2026-09-30"
+  },
+  "STAN": {
+    "url": "https://www.sc.com/en/uploads/sites/66/others/standard-chartered-plc-q3-2026-data-pack.xlsx",
+    "period_end": "2026-09-30"
+  }
+}

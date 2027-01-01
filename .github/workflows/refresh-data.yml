@@ -25,6 +25,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libreoffice-calc
           pip install -r requirements.txt ruff
+      - name: Check for newer HSBC/STAN IR Data Packs (non-blocking)
+        continue-on-error: true
+        run: python src/fetch_ifrs_datapacks.py --non-blocking
       - name: Lint & refresh SEC, IFRS, models, workbooks, previews & JSON
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
