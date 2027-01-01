@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Download,
   FileCheck2,
+  GitCompareArrows,
   RefreshCw,
   Table2,
   Users,
@@ -11,10 +12,12 @@ import {
 } from 'lucide-react';
 import { BacktestSection } from './components/BacktestSection';
 import { ChecksSummary } from './components/ChecksSummary';
+import { CompareBanksPage } from './components/CompareBanksPage';
 import { ExcelPreview } from './components/ExcelPreview';
 import { PeerComparison } from './components/PeerComparison';
 import type {
   BacktestLeaderboard,
+  BankCompareData,
   EntityId,
   PeersSummary,
   SignificantItemsData,
@@ -24,7 +27,7 @@ import type {
 
 export type Region = 'US' | 'UK';
 type UkEntityId = 'HSBC' | 'STAN';
-type AppTab = 'workbook' | 'peers' | 'backtest' | 'audit';
+type AppTab = 'workbook' | 'peers' | 'compare' | 'backtest' | 'audit';
 
 const NAV_TABS: Array<{
   id: AppTab;
@@ -33,6 +36,7 @@ const NAV_TABS: Array<{
 }> = [
   { id: 'workbook', label: 'Live Workbook', Icon: Table2 },
   { id: 'peers', label: 'Peer Matrix', Icon: Users },
+  { id: 'compare', label: 'Compare Banks', Icon: GitCompareArrows },
   { id: 'backtest', label: 'Backtest & Bridge', Icon: Activity },
   { id: 'audit', label: 'Audit Log', Icon: FileCheck2 },
 ];
@@ -42,6 +46,7 @@ function readInitialTab(): AppTab {
   if (
     hash === 'workbook' ||
     hash === 'peers' ||
+    hash === 'compare' ||
     hash === 'backtest' ||
     hash === 'audit'
   ) {
@@ -148,6 +153,7 @@ export default function App() {
   );
   const [bridges, setBridges] = useState<VarianceBridges | null>(null);
   const [sigItems, setSigItems] = useState<SignificantItemsData | null>(null);
+  const [compareData, setCompareData] = useState<BankCompareData | null>(null);
 
   const [preview, setPreview] = useState<WorkbookPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState<boolean>(true);
@@ -322,11 +328,12 @@ export default function App() {
   useEffect(() => {
     let active = true;
     async function loadSummaryData() {
-      const [pRes, lRes, bRes, sRes] = await Promise.all([
+      const [pRes, lRes, bRes, sRes, cRes] = await Promise.all([
         fetch('/data/peers_summary.json'),
         fetch('/data/backtest_leaderboard.json'),
         fetch('/data/variance_bridges.json'),
         fetch('/data/significant_items.json'),
+        fetch('/data/bank_compare.json'),
       ]);
       if (!active) return;
       if (pRes.ok) {
@@ -337,6 +344,7 @@ export default function App() {
       if (lRes.ok) setLeaderboard((await lRes.json()) as BacktestLeaderboard);
       if (bRes.ok) setBridges((await bRes.json()) as VarianceBridges);
       if (sRes.ok) setSigItems((await sRes.json()) as SignificantItemsData);
+      if (cRes.ok) setCompareData((await cRes.json()) as BankCompareData);
     }
     loadSummaryData().catch((err) => {
       console.error('Failed to load dashboard JSON:', err);
@@ -607,6 +615,12 @@ export default function App() {
               onSelectUkEntity={setSelectedUkEntity}
               selectedUkEntity={selectedUkEntity}
             />
+          </div>
+        )}
+
+        {activeTab === 'compare' && (
+          <div className="animate-reveal">
+            <CompareBanksPage data={compareData} />
           </div>
         )}
 

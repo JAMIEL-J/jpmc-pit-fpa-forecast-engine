@@ -25,6 +25,279 @@ UNSCREENED_PERIODS: dict[str, list[str]] = {
 }
 
 
+BANK_META: dict[str, dict[str, str]] = {
+    "JPM": {"name": "JPMorgan Chase & Co.", "business_model": "Universal"},
+    "BAC": {"name": "Bank of America Corp.", "business_model": "Universal"},
+    "C": {"name": "Citigroup Inc.", "business_model": "Universal"},
+    "WFC": {"name": "Wells Fargo & Co.", "business_model": "Universal"},
+    "GS": {"name": "Goldman Sachs Group", "business_model": "IB & Wealth"},
+    "MS": {"name": "Morgan Stanley", "business_model": "IB & Wealth"},
+    "HSBC": {"name": "HSBC Holdings plc", "business_model": "Universal"},
+    "STAN": {"name": "Standard Chartered PLC", "business_model": "Universal"},
+}
+
+ENTITY_ORDER = ("JPM", "BAC", "C", "WFC", "GS", "MS", "HSBC", "STAN")
+
+
+def _safe_div(num: float | None, den: float | None, allow_nonpos_den: bool = False) -> float | None:
+    if num is None or den is None:
+        return None
+    if den == 0 or (not allow_nonpos_den and den <= 0):
+        return None
+    return round(float(num) / float(den), 4)
+
+
+def _compute_ratios(m: dict[str, float | None]) -> dict[str, float | None]:
+    rev = m.get("NET_REV")
+    return {
+        "nii_mix_pct": _safe_div(m.get("NII"), rev),
+        "nir_mix_pct": _safe_div(m.get("NIR"), rev),
+        "efficiency_ratio": _safe_div(m.get("NIE"), rev),
+        "credit_cost_pct": _safe_div(m.get("PCL"), rev),
+        "effective_tax_rate": _safe_div(m.get("TAX"), m.get("PTI")),
+        "comp_ratio": _safe_div(m.get("NIE_COMP"), rev),
+    }
+
+
+def _build_bank_compare(con: object, generated_at: str) -> tuple[dict[str, object], int]:
+    """Build web/public/data/bank_compare.json across all 8 G-SIB entities."""
+    import math
+
+    q_rows = con.execute(
+        """
+        SELECT entity_id, accounting_std, reporting_ccy, period_end, metric_id, value_usd_m
+        FROM v_pit_2026_11_06
+        WHERE segment = 'CONSOLIDATED'
+          AND period_end >= DATE '2022-03-31'
+        ORDER BY entity_id, period_end, metric_id;
+        """
+    ).fetchall()
+
+    by_ent_p: dict[str, dict[str, dict[str, float]]] = {}
+    ent_std: dict[str, str] = {}
+    ent_ccy: dict[str, str] = {}
+    for eid, std, ccy, p_end, mid, val in q_rows:
+        ent_std[eid] = str(std)
+        ent_ccy[eid] = str(ccy)
+        by_ent_p.setdefault(eid, {}).setdefault(str(p_end), {})[mid] = float(val)
+
+    scen_rows = con.execute(
+        """
+        SELECT entity_id, scenario, SUM(forecast_usd_m)
+        FROM forecast_runs
+        WHERE run_id = 'FY25_PSEUDO_OOS' AND metric_id = 'NET_INC'
+        GROUP BY entity_id, scenario;
+        """
+    ).fetchall()
+    scen_map: dict[str, dict[str, float]] = {}
+    for eid, scen, val in scen_rows:
+        scen_map.setdefault(eid, {})[scen] = float(val)
+
+    naive25_map = dict(
+        con.execute(
+            """
+            SELECT entity_id, SUM(benchmark_usd_m)
+            FROM model_benchmarks
+            WHERE run_id = 'FY25_PSEUDO_OOS'
+              AND benchmark_name = 'TRAILING_4Q_NAIVE'
+              AND metric_id = 'NET_INC'
+            GROUP BY entity_id;
+            """
+        ).fetchall()
+    )
+
+    bt_rows = con.execute(
+        """
+        WITH fcst AS (
+            SELECT entity_id, run_id, SUM(forecast_usd_m) AS fcst_ni
+            FROM forecast_runs
+            WHERE run_id IN ('FY24_ROLLING_ORIGIN', 'FY25_PSEUDO_OOS')
+              AND scenario = 'BASE'
+              AND metric_id = 'NET_INC'
+            GROUP BY entity_id, run_id
+        ),
+        bench AS (
+            SELECT entity_id, run_id, SUM(benchmark_usd_m) AS naive_ni
+            FROM model_benchmarks
+            WHERE benchmark_name = 'TRAILING_4Q_NAIVE' AND metric_id = 'NET_INC'
+            GROUP BY entity_id, run_id
+        ),
+        act AS (
+            SELECT entity_id, fiscal_year, SUM(value_usd_m) AS act_ni
+            FROM v_pit_2026_11_06
+            WHERE segment = 'CONSOLIDATED' AND metric_id = 'NET_INC' AND fiscal_year IN (2024, 2025)
+            GROUP BY entity_id, fiscal_year
+        )
+        SELECT f.entity_id, f.run_id, f.fcst_ni, b.naive_ni, a.act_ni
+        FROM fcst f
+        JOIN bench b USING (entity_id, run_id)
+        JOIN act a ON a.entity_id = f.entity_id
+            AND a.fiscal_year = (CASE f.run_id WHEN 'FY24_ROLLING_ORIGIN' THEN 2024 ELSE 2025 END);
+        """
+    ).fetchall()
+    bt_by_ent: dict[str, list[tuple[float, float, float]]] = {}
+    for eid, _run_id, fcst_ni, naive_ni, act_ni in bt_rows:
+        bt_by_ent.setdefault(eid, []).append((float(fcst_ni), float(naive_ni), float(act_ni)))
+
+    banks: list[dict[str, object]] = []
+    for eid in ENTITY_ORDER:
+        if eid not in by_ent_p:
+            continue
+        periods = sorted(by_ent_p[eid])
+        quarterly: list[dict[str, object]] = []
+        base_rev = by_ent_p[eid][periods[0]].get("NET_REV")
+        base_ni = by_ent_p[eid][periods[0]].get("NET_INC")
+
+        for p_end in periods:
+            raw = by_ent_p[eid][p_end]
+            nii = raw.get("NII", 0.0)
+            nir = raw.get("NIR", 0.0)
+            net_rev = raw.get("NET_REV", 0.0)
+            nie = raw.get("NIE", 0.0)
+            nie_comp = raw.get("NIE_COMP")
+            ppnr = net_rev - nie
+            pcl = raw.get("PCL", 0.0)
+            oth_imp = raw.get("OTHER_IMPAIRMENT", 0.0)
+            assoc = raw.get("ASSOCIATES_JV", 0.0)
+            pti = raw.get("PTI", 0.0)
+            tax = raw.get("TAX", 0.0)
+            net_inc = raw.get("NET_INC", 0.0)
+
+            vals: dict[str, float | None] = {
+                "NII": round(nii, 1),
+                "NIR": round(nir, 1),
+                "NET_REV": round(net_rev, 1),
+                "NIE": round(nie, 1),
+                "NIE_COMP": round(nie_comp, 1) if nie_comp is not None else None,
+                "PPNR": round(ppnr, 1),
+                "PCL": round(pcl, 1),
+                "OTHER_IMPAIRMENT": round(oth_imp, 1),
+                "ASSOCIATES_JV": round(assoc, 1),
+                "PTI": round(pti, 1),
+                "TAX": round(tax, 1),
+                "NET_INC": round(net_inc, 1),
+            }
+            ratios = _compute_ratios(vals)
+            net_rev_idx = round((net_rev / base_rev) * 100.0, 2) if (base_rev and base_rev > 0) else None
+            net_inc_idx = round((net_inc / base_ni) * 100.0, 2) if (base_ni and base_ni > 0) else None
+            quarterly.append(
+                {
+                    "period_end": p_end,
+                    **vals,
+                    **ratios,
+                    "net_rev_idx": net_rev_idx,
+                    "net_inc_idx": net_inc_idx,
+                }
+            )
+
+        ltm_slice = quarterly[-4:]
+        has_comp = all(q["NIE_COMP"] is not None for q in ltm_slice)
+        ltm_vals: dict[str, float | None] = {}
+        for k in ("NII", "NIR", "NET_REV", "NIE", "PPNR", "PCL", "OTHER_IMPAIRMENT", "ASSOCIATES_JV", "PTI", "TAX", "NET_INC"):
+            ltm_vals[k] = round(sum(float(q[k] or 0.0) for q in ltm_slice), 1)
+        ltm_vals["NIE_COMP"] = round(sum(float(q["NIE_COMP"] or 0.0) for q in ltm_slice), 1) if has_comp else None
+        ltm_snap = {"period_end": f"LTM ({ltm_slice[-1]['period_end']})", **ltm_vals, **_compute_ratios(ltm_vals)}
+
+        sc = scen_map.get(eid, {})
+        bear = sc.get("BEAR")
+        base = sc.get("BASE")
+        bull = sc.get("BULL")
+        naive25 = float(naive25_map[eid]) if eid in naive25_map else None
+        act25 = round(sum(float(by_ent_p[eid][p].get("NET_INC", 0.0)) for p in periods if p.startswith("2025-")), 1)
+        bear_down = round((bear - base) / base, 4) if (bear is not None and base and base > 0) else None
+        bull_up = round((bull - base) / base, 4) if (bull is not None and base and base > 0) else None
+
+        bt_pairs = bt_by_ent.get(eid, [])
+        if bt_pairs:
+            b_errs = [f - a for f, _n, a in bt_pairs]
+            n_errs = [n - a for _f, n, a in bt_pairs]
+            b_apes = [abs(f - a) / abs(a) for f, _n, a in bt_pairs if a != 0]
+            n_apes = [abs(n - a) / abs(a) for _f, n, a in bt_pairs if a != 0]
+            backtest_summary = {
+                "mae_m": round(sum(abs(e) for e in b_errs) / len(b_errs), 1),
+                "rmse_m": round(math.sqrt(sum(e * e for e in b_errs) / len(b_errs)), 1),
+                "mape_pct": round(sum(b_apes) / len(b_apes), 4) if b_apes else None,
+                "naive_mae_m": round(sum(abs(e) for e in n_errs) / len(n_errs), 1),
+                "naive_rmse_m": round(math.sqrt(sum(e * e for e in n_errs) / len(n_errs)), 1),
+                "naive_mape_pct": round(sum(n_apes) / len(n_apes), 4) if n_apes else None,
+                "runs": len(bt_pairs),
+            }
+        else:
+            backtest_summary = {
+                "mae_m": None,
+                "rmse_m": None,
+                "mape_pct": None,
+                "naive_mae_m": None,
+                "naive_rmse_m": None,
+                "naive_mape_pct": None,
+                "runs": 0,
+            }
+
+        meta = BANK_META[eid]
+        banks.append(
+            {
+                "entity_id": eid,
+                "name": meta["name"],
+                "accounting_std": ent_std[eid],
+                "reporting_ccy": ent_ccy[eid],
+                "business_model": meta["business_model"],
+                "latest_period_end": periods[-1],
+                "latest_qtr": quarterly[-1],
+                "ltm": ltm_snap,
+                "fy25_actual_ni_m": act25,
+                "scenarios_fy25": {
+                    "BEAR": round(bear, 1) if bear is not None else None,
+                    "BASE": round(base, 1) if base is not None else None,
+                    "BULL": round(bull, 1) if bull is not None else None,
+                    "NAIVE": round(naive25, 1) if naive25 is not None else None,
+                    "ACTUAL": act25,
+                    "bear_downside_pct": bear_down,
+                    "bull_upside_pct": bull_up,
+                },
+                "backtest": backtest_summary,
+                "quarterly": quarterly,
+            }
+        )
+
+    payload = {
+        "generated_at_utc": generated_at,
+        "excluded_peers": EXCLUDED_PEERS,
+        "methodology_notes": {
+            "formulas": {
+                "PPNR": "NET_REV - NIE",
+                "nii_mix_pct": "NII / NET_REV",
+                "nir_mix_pct": "NIR / NET_REV",
+                "efficiency_ratio": "NIE / NET_REV",
+                "credit_cost_pct": "PCL / NET_REV",
+                "effective_tax_rate": "TAX / PTI (null when PTI <= 0)",
+                "comp_ratio": "NIE_COMP / NET_REV (null for HSBC/STAN; not disclosed quarterly)",
+                "bear_downside_pct": "(BEAR - BASE) / BASE (FY25 NET_INC)",
+                "bull_upside_pct": "(BULL - BASE) / BASE (FY25 NET_INC)",
+                "indexed_trend": "Series indexed to 2022-03-31 = 100.0 (null if base <= 0)",
+            },
+            "regime_caveat": (
+                "US GAAP banks apply CECL (ASC 326), recognizing lifetime expected credit losses upfront at origination. "
+                "IFRS 9 banks (HSBC, STAN) recognize 12-month ECL in Stage 1 and lifetime ECL only in Stages 2/3, and "
+                "include ASSOCIATES_JV / OTHER_IMPAIRMENT before PTI. Compare PPNR for pre-provision operating parity."
+            ),
+            "business_model_caveat": (
+                "IB & Wealth peers (GS, MS) carry smaller traditional loan books than Universal banks "
+                "(JPM, BAC, C, WFC, HSBC, STAN), so lower PCL / NET_REV reflects business mix rather than superior underwriting."
+            ),
+            "not_ingested_ratios": [
+                "CET1",
+                "RWA",
+                "LCR",
+                "NIM",
+                "PCL / Total Loans",
+                "Loans / Deposits",
+            ],
+        },
+        "banks": banks,
+    }
+    return payload, len(banks)
+
+
 def _write_json(path: Path, payload: dict) -> int:
     """Serialize payload with strict allow_nan=False and return byte size."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -230,6 +503,8 @@ def export_all(
             for eid, p_end, mid, desc, amt, f_date, url in sig_rows
         ]
 
+        bank_compare_payload, bank_compare_count = _build_bank_compare(con, generated_at)
+
     annual_list = [_round_bridge(r) for r in ann_raw.values()]
     quarterly_list = [_round_bridge(r) for r in q_raw.values()]
 
@@ -267,6 +542,10 @@ def export_all(
                 "items": sig_items,
             },
             len(sig_items),
+        ),
+        "bank_compare.json": (
+            bank_compare_payload,
+            bank_compare_count,
         ),
     }
 

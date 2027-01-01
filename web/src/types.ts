@@ -120,3 +120,70 @@ export interface SignificantItemsData {
   excluded_peers: ExcludedPeer[];
   items: SignificantItem[];
 }
+
+export interface ComparePeriodSnapshot {
+  period_end: string;
+  NII: number | null;
+  NIR: number | null;
+  NET_REV: number | null;
+  NIE: number | null;
+  NIE_COMP: number | null;
+  PPNR: number | null;
+  PCL: number | null;
+  OTHER_IMPAIRMENT: number | null;
+  ASSOCIATES_JV: number | null;
+  PTI: number | null;
+  TAX: number | null;
+  NET_INC: number | null;
+  nii_mix_pct: number | null;
+  nir_mix_pct: number | null;
+  efficiency_ratio: number | null;
+  credit_cost_pct: number | null;
+  effective_tax_rate: number | null;
+  comp_ratio: number | null;
+  net_rev_idx?: number | null;
+  net_inc_idx?: number | null;
+}
+
+export interface CompareBankRecord {
+  entity_id: string;
+  name: string;
+  accounting_std: string;
+  reporting_ccy: string;
+  business_model: 'Universal' | 'IB & Wealth';
+  latest_period_end: string;
+  latest_qtr: ComparePeriodSnapshot;
+  ltm: ComparePeriodSnapshot;
+  fy25_actual_ni_m: number;
+  scenarios_fy25: {
+    BEAR: number | null;
+    BASE: number | null;
+    BULL: number | null;
+    NAIVE: number | null;
+    ACTUAL: number | null;
+    bear_downside_pct: number | null;
+    bull_upside_pct: number | null;
+  };
+  backtest: {
+    mae_m: number | null;
+    rmse_m: number | null;
+    mape_pct: number | null;
+    naive_mae_m: number | null;
+    naive_rmse_m: number | null;
+    naive_mape_pct: number | null;
+    runs: number;
+  };
+  quarterly: ComparePeriodSnapshot[];
+}
+
+export interface BankCompareData {
+  generated_at_utc: string;
+  excluded_peers: ExcludedPeer[];
+  methodology_notes: {
+    formulas: Record<string, string>;
+    regime_caveat: string;
+    business_model_caveat: string;
+    not_ingested_ratios: string[];
+  };
+  banks: CompareBankRecord[];
+}
