@@ -4,7 +4,7 @@
 
 This repository implements a cutoff-filtered corporate FP&A forecasting and variance prototype for **JPMorgan Chase (`JPM`)**, **Goldman Sachs (`GS`)**, and **Morgan Stanley (`MS`)** (**US GAAP Peer Set**) using public **SEC EDGAR** (`10-K`/`10-Q`/`10-K/A`/`10-Q/A` XBRL Company Facts), **ALFRED** real-time macro vintages (`alfredgraph.csv` at 4 discrete snapshots), and a **manually curated `significant_items` table** sourced from `10-Q`/`10-K`/earnings disclosures.
 
-JPM `FY25_PSEUDO_OOS` and `FY26_9P3_ROLLING` Excel Block 2 lines in `output/JPMC_FY25_FY26_FPA_Model.xlsx` match DuckDB `forecast_runs` within **$1.0M** when recalculated in LibreOffice.
+Per-bank `FY25_PSEUDO_OOS` and `FY26_9P3_ROLLING` Excel Block 2 lines in `output/{JPM,GS,MS}_FY25_FY26_FPA_Model.xlsx` match DuckDB `forecast_runs` within **$0.5M** for `PCL` and `NET_INC` (**$1.0M** across all lines) when recalculated in LibreOffice.
 
 ---
 
@@ -60,10 +60,14 @@ Two major US banks were probed against SEC EDGAR `companyfacts` and **excluded**
 ## 4. Architecture, Excel Parity & Governance (SR 26-2 Reference)
 
 - **ALFRED Real-Time Vintages:** `src/ingest_fred.py` pulls `alfredgraph.csv` at `vintage_date` (`2023-12-31`, `2024-12-31`, `2025-12-31`, `2026-11-06`) over complete calendar quarters (`DFF` and `UNRATE` only). Note: October 2025 `UNRATE` (`2025-10-01`) was never published by BLS due to the Oct–Nov 2025 federal government shutdown, so Q4 '25 `UNRATE` averages Nov–Dec 2025 (`cnt = 2`).
-- **Excel Live-Formula Workbook (`output/JPMC_FY25_FY26_FPA_Model.xlsx`):**
+- **Per-Bank Excel Live-Formula Workbooks (`output/JPM_FY25_FY26_FPA_Model.xlsx`, `output/GS_FY25_FY26_FPA_Model.xlsx`, `output/MS_FY25_FY26_FPA_Model.xlsx`):**
+  - Generated via `python src/build_excel.py --entity ALL` (mirrors `pos_hist_pcl.median()` fallback for negative trailing `PCL` via static `MEDIAN_POS_PCL` inputs on `03_Drivers_Assumptions` without `_xlfn.` functions).
   - `FY25_PSEUDO_OOS` anchors reference PiT-isolated `*_V24` rows (`filing_date <= 2024-12-31`) on `02_Historical_Actuals` so post-2024 restatements cannot leak into the 2025 backtest.
-  - `06_Checks` enforces `ISERROR` guards, GAAP/bridge ties, Block 1 & Block 2 NI plausibility, valid scenario selection, and tight per-driver bounds (`12` basic formula/bound checks; partial coverage).
-  - `build_excel.py` exits non-zero if LibreOffice headless recalculation fails (unless `--allow-uncalculated` is passed).
+  - `06_Checks` enforces `ISERROR` guards, GAAP/bridge ties, Block 1 & Block 2 NI plausibility (`$1B` floor for `JPM`, `$100M` for `GS`/`MS`), valid scenario selection, and tight per-driver bounds (`12` basic formula/bound checks; partial coverage).
+  - `build_excel.py` exits non-zero if LibreOffice headless recalculation fails (unless `--allow-uncalculated` is passed), and exports formula-bar preview JSONs to `web/public/data/preview/{JPM,GS,MS}.json`.
+- **Read-Only Web Formula-Bar Preview App (`web/`):**
+  - Static Vite + React + TypeScript + Tailwind CSS app reading only pre-computed `web/public/data/*.json` and `web/public/data/preview/*.json` (zero client-side P&L or variance math).
+  - Provides sheet tabs (`01_Exec_Summary`–`06_Checks`), a clickable formula bar with precedent chips and same-sheet highlighting, peer comparison with excluded `BAC`/`C` callouts, backtest leaderboard, additive NI variance bridge, and exact EDGAR links.
 - **Governance Reference (Federal Reserve SR 26-2):** Uses **SR 26-2** (April 17, 2026, superseding SR 11-7) as a conceptual governance reference—not formal regulatory compliance.
 
 ---
@@ -87,7 +91,9 @@ python src/ingest_fred.py
 python src/ingest_sec.py --entity ALL
 python src/model_engine.py
 python src/variance_bridge.py
-python src/build_excel.py
+python src/build_excel.py --entity ALL
+python src/export_excel_preview.py --entity ALL
 python src/export_web_json.py
 pytest -v
+cd web; pnpm install; pnpm run build
 ```

@@ -1,0 +1,109 @@
+export type EntityId = 'JPM' | 'GS' | 'MS';
+
+export type CellFmt = 'currency' | 'pct' | 'int' | 'text';
+
+export interface PreviewCell {
+  v: string | number | boolean | null;
+  f: string | null;
+  fmt: CellFmt;
+  refs: string[];
+}
+
+export interface SheetData {
+  max_row: number;
+  max_col: number;
+  col_widths: Record<string, number>;
+  cells: Record<string, PreviewCell>;
+}
+
+export interface WorkbookPreview {
+  entity_id: EntityId;
+  workbook_filename: string;
+  generated_at_utc: string;
+  sheets: string[];
+  data: Record<string, SheetData>;
+}
+
+export interface ExcludedPeer {
+  entity_id: string;
+  name: string;
+  reason: string;
+}
+
+export interface PeerRow {
+  entity_id: EntityId;
+  accounting_std: string;
+  credit_standard: string;
+  ingestion_mode: string;
+  latest_period_end: string;
+  latest_filing_date: string;
+  fy25_net_rev_m: number | null;
+  efficiency_ratio: number | null;
+  comp_ratio: number | null;
+  credit_cost_ratio: number | null;
+  unscreened_periods: string[];
+}
+
+export interface PeersSummary {
+  generated_at_utc: string;
+  comparison_warning: string | null;
+  excluded_peers: ExcludedPeer[];
+  peers: PeerRow[];
+}
+
+export interface BacktestRecord {
+  entity_id: EntityId;
+  run_id: 'FY24_ROLLING_ORIGIN' | 'FY25_PSEUDO_OOS';
+  fiscal_year: number;
+  cutoff_date: string;
+  base_core_fcst_ni_m: number;
+  naive_persistence_ni_m: number;
+  reported_actual_ni_m: number;
+  base_err_pct: number;
+  naive_err_pct: number;
+  beat_naive: boolean;
+}
+
+export interface BacktestLeaderboard {
+  generated_at_utc: string;
+  excluded_peers: ExcludedPeer[];
+  records: BacktestRecord[];
+}
+
+export interface VarianceBridgeRecord {
+  entity_id: EntityId;
+  run_id: string;
+  scenario: string;
+  period_end: string;
+  total_bridge_m: number;
+  NII_VAR: number;
+  NIR_VAR: number;
+  NIE_COMP_VAR: number;
+  NIE_OTHER_VAR: number;
+  PCL_VAR: number;
+  TAX_VAR: number;
+  ONE_OFF_VAR: number;
+}
+
+export interface VarianceBridges {
+  generated_at_utc: string;
+  excluded_peers: ExcludedPeer[];
+  annual: VarianceBridgeRecord[];
+  quarterly: VarianceBridgeRecord[];
+}
+
+export interface SignificantItem {
+  entity_id: EntityId;
+  period_end: string;
+  metric_id: string;
+  description: string;
+  amount_usd_m: number;
+  filing_date: string;
+  source_url: string;
+}
+
+export interface SignificantItemsData {
+  generated_at_utc: string;
+  excluded_peers: ExcludedPeer[];
+  items: SignificantItem[];
+}

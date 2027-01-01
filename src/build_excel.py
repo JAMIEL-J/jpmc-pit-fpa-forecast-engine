@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import shutil
 import subprocess
 import sys
@@ -18,11 +19,48 @@ from openpyxl.utils import get_column_letter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection
-from src.model_engine import SCENARIOS
+from src.model_engine import ENTITIES, SCENARIOS, _load_pit_core_actuals
 
-OUTPUT_XLSX = (
-    Path(__file__).resolve().parent.parent / "output" / "JPMC_FY25_FY26_FPA_Model.xlsx"
-)
+OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
+OUTPUT_XLSX = OUTPUT_DIR / "JPM_FY25_FY26_FPA_Model.xlsx"
+
+ENTITY_NAMES: dict[str, str] = {
+    "JPM": "JPMorgan Chase & Co.",
+    "GS": "The Goldman Sachs Group, Inc.",
+    "MS": "Morgan Stanley",
+}
+ENTITY_SHORT: dict[str, str] = {
+    "JPM": "JPMorgan Chase",
+    "GS": "Goldman Sachs",
+    "MS": "Morgan Stanley",
+}
+ENTITY_SIG_LABELS: dict[str, dict[str, str]] = {
+    "JPM": {
+        "SIG_NIR": "Significant Items in NIR (Visa / First Republic)",
+        "SIG_NIE": "Significant Items in NIE (FDIC / Foundation)",
+        "SIG_PCL": "Significant Items in PCL (Apple Card Reserve)",
+    },
+    "GS": {
+        "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
+        "SIG_NIE": "Significant Items in NIE (GreenSky / FDIC)",
+        "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
+    },
+    "MS": {
+        "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
+        "SIG_NIE": "Significant Items in NIE (FDIC / Legal Charge)",
+        "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
+    },
+}
+ENTITY_MIN_NI_FLOOR: dict[str, int] = {
+    "JPM": 1000,
+    "GS": 100,
+    "MS": 100,
+}
+
+
+def workbook_path_for(entity_id: str) -> Path:
+    """Return canonical output workbook path for an entity."""
+    return OUTPUT_DIR / f"{entity_id}_FY25_FY26_FPA_Model.xlsx"
 
 # Institutional FP&A styles
 FONT_NAME = "Calibri"
@@ -77,14 +115,14 @@ def _auto_fit_columns(ws, min_width: int = 11, max_width: int = 40) -> None:
         ws.column_dimensions[col_letter].width = min(max(max_len + 3, min_width), max_width)
 
 
-def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
-    """Query historical actuals, significant items, and ALFRED macro series for JPM."""
+def _load_workbook_inputs(db_path: Path | str = DB_PATH, entity_id: str = "JPM") -> dict:
+    """Query historical actuals, significant items, and ALFRED macro series for an entity."""
     with get_connection(db_path) as con:
         hist_df = con.execute(
             """
             SELECT period_end, fiscal_year, fiscal_quarter, metric_id, value_usd_m
             FROM raw_sec_line_items
-            WHERE entity_id = 'JPM'
+            WHERE entity_id = ?
               AND segment = 'CONSOLIDATED'
               AND filing_date <= DATE '2026-11-06'
             QUALIFY ROW_NUMBER() OVER (
@@ -92,14 +130,15 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
                 ORDER BY filing_date DESC
             ) = 1
             ORDER BY period_end, metric_id;
-            """
+            """,
+            [entity_id],
         ).df()
 
         hist24_df = con.execute(
             """
             SELECT period_end, fiscal_year, fiscal_quarter, metric_id, value_usd_m
             FROM raw_sec_line_items
-            WHERE entity_id = 'JPM'
+            WHERE entity_id = ?
               AND segment = 'CONSOLIDATED'
               AND filing_date <= DATE '2024-12-31'
             QUALIFY ROW_NUMBER() OVER (
@@ -107,25 +146,28 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
                 ORDER BY filing_date DESC
             ) = 1
             ORDER BY period_end, metric_id;
-            """
+            """,
+            [entity_id],
         ).df()
 
         sig_df = con.execute(
             """
             SELECT period_end, metric_id, SUM(amount_usd_m) AS sig_m
             FROM significant_items
-            WHERE entity_id = 'JPM' AND filing_date <= DATE '2026-11-06'
+            WHERE entity_id = ? AND filing_date <= DATE '2026-11-06'
             GROUP BY period_end, metric_id;
-            """
+            """,
+            [entity_id],
         ).df()
 
         sig24_df = con.execute(
             """
             SELECT period_end, metric_id, SUM(amount_usd_m) AS sig_m
             FROM significant_items
-            WHERE entity_id = 'JPM' AND filing_date <= DATE '2024-12-31'
+            WHERE entity_id = ? AND filing_date <= DATE '2024-12-31'
             GROUP BY period_end, metric_id;
-            """
+            """,
+            [entity_id],
         ).df()
 
         macro_q24 = con.execute(
@@ -175,10 +217,11 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
             SELECT metric_id, SUM(benchmark_usd_m) AS naive_m
             FROM model_benchmarks
             WHERE run_id = 'FY25_PSEUDO_OOS'
-              AND entity_id = 'JPM'
+              AND entity_id = ?
               AND benchmark_name = 'TRAILING_4Q_NAIVE'
             GROUP BY metric_id;
-            """
+            """,
+            [entity_id],
         ).df()
 
     hist_piv = (
@@ -211,7 +254,13 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
     for row in sig24_df.itertuples(index=False):
         sig24_map[(str(row.period_end)[:10], row.metric_id)] = float(row.sig_m)
 
+    def _median_pos_pcl(cutoff: str) -> float:
+        act = _load_pit_core_actuals(cutoff, db_path, entity_id=entity_id)
+        pos = act.loc[act["PCL"] > 0, "PCL"]
+        return float(pos.median()) if not pos.empty else 0.0
+
     return {
+        "entity_id": entity_id,
         "hist": hist_piv,
         "hist24": hist24_piv,
         "sig_map": sig_map,
@@ -219,6 +268,8 @@ def _load_workbook_inputs(db_path: Path | str = DB_PATH) -> dict:
         "macro_q24": macro_q24,
         "macro_q26": macro_q26,
         "naive_fy25": dict(zip(naive_fy25["metric_id"], naive_fy25["naive_m"])),
+        "median_pos_pcl_25": _median_pos_pcl("2024-12-31"),
+        "median_pos_pcl_26": _median_pos_pcl("2026-11-06"),
     }
 
 
@@ -230,12 +281,13 @@ def _build_historical_tab(
     sig24_map: dict[tuple[str, str], float],
     macro_q24,
     macro_q26,
+    entity_id: str = "JPM",
 ) -> dict[str, str]:
     """Build 02_Historical_Actuals with Reported, Significant Items, Core P&L, and Macro."""
     ws = wb.create_sheet("02_Historical_Actuals")
     ws.freeze_panes = "C5"
 
-    ws["A1"] = "JPMorgan Chase & Co. — Consolidated Historical Actuals, Significant Items & Core P&L ($M)"
+    ws["A1"] = f"{ENTITY_NAMES[entity_id]} — Consolidated Historical Actuals, Significant Items & Core P&L ($M)"
     ws["A1"].font = FONT_TITLE
     ws["A2"] = "Blue = Reported SEC / ALFRED Input, Black = Formula. Core P&L strips disclosed one-offs."
     ws["A2"].font = FONT_SUBTITLE
@@ -288,9 +340,9 @@ def _build_historical_tab(
         ("REP_PTI", "SEC Reported Pre-Tax Income", "input", FMT_CCY),
         ("REP_NET_INC", "SEC Reported Net Income", "input", FMT_CCY),
         # Significant / One-Off Items (Blue inputs)
-        ("SIG_NIR", "Significant Items in NIR (Visa / First Republic)", "sig_NIR", FMT_CCY),
-        ("SIG_NIE", "Significant Items in NIE (FDIC / Foundation)", "sig_NIE", FMT_CCY),
-        ("SIG_PCL", "Significant Items in PCL (Apple Card Reserve)", "sig_PCL", FMT_CCY),
+        ("SIG_NIR", ENTITY_SIG_LABELS[entity_id]["SIG_NIR"], "sig_NIR", FMT_CCY),
+        ("SIG_NIE", ENTITY_SIG_LABELS[entity_id]["SIG_NIE"], "sig_NIE", FMT_CCY),
+        ("SIG_PCL", ENTITY_SIG_LABELS[entity_id]["SIG_PCL"], "sig_PCL", FMT_CCY),
         # Core P&L (Live Black Formulas)
         ("CORE_NII", "Core Net Interest Income", "core_eq_NII", FMT_CCY),
         ("CORE_NIR", "Core Noninterest Revenue", "core_sub_NIR_SIG_NIR", FMT_CCY),
@@ -458,7 +510,11 @@ def _build_historical_tab(
 
 
 def _build_drivers_tab(
-    wb: openpyxl.Workbook, hist_map: dict[str, str], naive_fy25: dict[str, float]
+    wb: openpyxl.Workbook,
+    hist_map: dict[str, str],
+    naive_fy25: dict[str, float],
+    median_pos_pcl_25: float = 0.0,
+    median_pos_pcl_26: float = 0.0,
 ) -> dict[str, str]:
     """Build 03_Drivers_Assumptions with live formula anchors linking to 02_Historical_Actuals."""
     ws = wb.create_sheet("03_Drivers_Assumptions")
@@ -606,6 +662,23 @@ def _build_drivers_tab(
     c_n.number_format = FMT_CCY
     refs["NAIVE_FY25_NI"] = f"03_Drivers_Assumptions!$B${r_naive}"
 
+    # Static positive historical median PCL fallback (avoids _xlfn.MEDIAN/FILTER in LibreOffice)
+    r_med_pcl = 40
+    ws.cell(row=r_med_pcl, column=1, value="MEDIAN_POS_PCL (Historical Positive Core PCL Median, $M)").font = FONT_FORMULA
+    c_mp25 = ws.cell(row=r_med_pcl, column=2, value=median_pos_pcl_25)
+    c_mp26 = ws.cell(row=r_med_pcl, column=3, value=median_pos_pcl_26)
+    for c in (c_mp25, c_mp26):
+        c.font = FONT_INPUT
+        c.fill = FILL_INPUT_BOX
+        c.number_format = FMT_CCY
+    ws.cell(
+        row=r_med_pcl,
+        column=4,
+        value="Python pos_hist_pcl.median() fallback (0.0 if empty) used when Trailing 4Q Core PCL <= 0",
+    ).font = FONT_SUBTITLE
+    refs["MEDIAN_POS_PCL_25"] = f"03_Drivers_Assumptions!$B${r_med_pcl}"
+    refs["MEDIAN_POS_PCL_26"] = f"03_Drivers_Assumptions!$C${r_med_pcl}"
+
     _auto_fit_columns(ws)
     return refs
 
@@ -649,9 +722,13 @@ def _write_forecast_column(
     _set("NIE", f"={cl}{row_map['NIE_COMP']}+{cl}{row_map['NIE_OTHER']}", bold=True)
     _set("PPNR", f"={cl}{row_map['NET_REV']}-{cl}{row_map['NIE']}", bold=True)
     scen_ref = refs["ACTIVE_SCEN"] if scen_suffix == "ACTIVE" else f'"{scen_suffix}"'
-    # Parity note: Workbook is scoped to JPM (base_pcl > 0). Negative-trailing-PCL
-    # entities (e.g., GS) use pos_hist_pcl.median() fallback in src/model_engine.py.
-    _set("PCL", f"=IF({base_pcl}>0,{base_pcl}*MAX({refs['PCL_FLOOR']},1+{refs['PCL_MULT']}*({unrate_d}+{ushift})),IF({scen_ref}=\"BEAR\",{refs['NEG_PCL_RATE']}*({base_nii}+{base_nir}),0))")
+    med_pcl = refs[f"MEDIAN_POS_PCL_{run_suffix}"]
+    pcl_mult_expr = f"MAX({refs['PCL_FLOOR']},1+{refs['PCL_MULT']}*({unrate_d}+{ushift}))"
+    # Mirrors src/model_engine.py pos_hist_pcl.median() fallback without _xlfn. functions.
+    _set(
+        "PCL",
+        f"=IF({base_pcl}>0,{base_pcl}*{pcl_mult_expr},IF({med_pcl}>0,{med_pcl}*{pcl_mult_expr},IF({scen_ref}=\"BEAR\",{refs['NEG_PCL_RATE']}*({base_nii}+{base_nir}),0)))",
+    )
     _set("PTI", f"={cl}{row_map['PPNR']}-{cl}{row_map['PCL']}", bold=True)
     _set("TAX", f"={cl}{row_map['PTI']}*MIN({refs['TAX_CAP']},MAX({refs['TAX_FLOOR']},{tax_raw}))")
     _set("NET_INC", f"={cl}{row_map['PTI']}-{cl}{row_map['TAX']}", bold=True)
@@ -659,13 +736,16 @@ def _write_forecast_column(
 
 
 def _build_forecast_tab(
-    wb: openpyxl.Workbook, hist_map: dict[str, str], refs: dict[str, str]
+    wb: openpyxl.Workbook,
+    hist_map: dict[str, str],
+    refs: dict[str, str],
+    entity_id: str = "JPM",
 ) -> dict[str, str]:
     """Build 04_Model_Forecast with live Core driver formulas and scenario matrix."""
     ws = wb.create_sheet("04_Model_Forecast")
     ws.freeze_panes = "C5"
 
-    ws["A1"] = "JPMorgan Chase — Bottom-Up Core FP&A Forecast (FY25 Pseudo-OOS & FY26 9+3)"
+    ws["A1"] = f"{ENTITY_SHORT[entity_id]} — Bottom-Up Core FP&A Forecast (FY25 Pseudo-OOS & FY26 9+3)"
     ws["A1"].font = FONT_TITLE
     ws["A2"] = "All forecast lines, subtotals, and ratios are live Excel formulas referencing 03_Drivers_Assumptions."
     ws["A2"].font = FONT_SUBTITLE
@@ -952,12 +1032,13 @@ def _build_exec_summary_tab(
     fcst_map: dict[str, str],
     bridge_rows: dict[str, int],
     refs: dict[str, str],
+    entity_id: str = "JPM",
 ) -> None:
     """Build 01_Exec_Summary with KPI tables, Naive Benchmark comparison, and BarChart."""
     ws = wb.create_sheet("01_Exec_Summary", index=0)
     ws.views.sheetView[0].showGridLines = False
 
-    ws["A1"] = "JPMorgan Chase & Co. — Point-in-Time Core FP&A Executive Summary ($M)"
+    ws["A1"] = f"{ENTITY_NAMES[entity_id]} — Point-in-Time Core FP&A Executive Summary ($M)"
     ws["A1"].font = FONT_TITLE
     ws["A2"] = "FY25 Pseudo-OOS Backtest (Cutoff 2024-12-31, ex One-Offs) & FY26 9+3 Rolling Forecast (Cutoff 2026-11-06)"
     ws["A2"].font = FONT_SUBTITLE
@@ -1093,7 +1174,12 @@ def _build_exec_summary_tab(
 
 
 def _build_checks_tab(
-    wb: openpyxl.Workbook, hist, hist_map: dict[str, str], fcst_map: dict[str, str], bridge_rows: dict[str, int]
+    wb: openpyxl.Workbook,
+    hist,
+    hist_map: dict[str, str],
+    fcst_map: dict[str, str],
+    bridge_rows: dict[str, int],
+    entity_id: str = "JPM",
 ) -> None:
     """Build 06_Checks hardened against #N/A, formula errors, and implausible values."""
     ws = wb.create_sheet("06_Checks")
@@ -1113,6 +1199,8 @@ def _build_checks_tab(
     r_pti, r_rep_pti = hist_map["ROW_PTI"], hist_map["ROW_REP_PTI"]
     r_ni, r_rep_ni = hist_map["ROW_NET_INC"], hist_map["ROW_REP_NET_INC"]
 
+    min_ni_floor = ENTITY_MIN_NI_FLOOR[entity_id]
+    min_ni_label = f"${min_ni_floor // 1000}B" if min_ni_floor >= 1000 else f"${min_ni_floor}M"
     residual_checks = [
         ("Historical GAAP Revenue Tie", "FY22 Q1 - FY26 Q3", f"=SUMPRODUCT(ABS('02_Historical_Actuals'!{first_h_col}{r_net_rev}:{last_h_col}{r_net_rev}-'02_Historical_Actuals'!{first_h_col}{r_rep_rev}:{last_h_col}{r_rep_rev}))", '<1.5'),
         ("Historical GAAP PTI Tie", "FY22 Q1 - FY26 Q3", f"=SUMPRODUCT(ABS('02_Historical_Actuals'!{first_h_col}{r_pti}:{last_h_col}{r_pti}-'02_Historical_Actuals'!{first_h_col}{r_rep_pti}:{last_h_col}{r_rep_pti}))", '<1.5'),
@@ -1120,12 +1208,12 @@ def _build_checks_tab(
         ("Forecast GAAP Revenue Tie", "04_Model_Forecast Block 1", f"=SUMPRODUCT(ABS('04_Model_Forecast'!C{fcst_map['B1_ROW_NII']}:L{fcst_map['B1_ROW_NII']}+'04_Model_Forecast'!C{fcst_map['B1_ROW_NIR']}:L{fcst_map['B1_ROW_NIR']}-'04_Model_Forecast'!C{fcst_map['B1_ROW_NET_REV']}:L{fcst_map['B1_ROW_NET_REV']}))", '<1.5'),
         ("Forecast GAAP Net Income Tie", "04_Model_Forecast Block 1", f"=SUMPRODUCT(ABS('04_Model_Forecast'!C{fcst_map['B1_ROW_PTI']}:L{fcst_map['B1_ROW_PTI']}-'04_Model_Forecast'!C{fcst_map['B1_ROW_TAX']}:L{fcst_map['B1_ROW_TAX']}-'04_Model_Forecast'!C{fcst_map['B1_ROW_NET_INC']}:L{fcst_map['B1_ROW_NET_INC']}))", '<1.5'),
         ("Variance Bridge Reconciliation", "05_Variance_Bridge (Q1-Q4 & FY25)", f"=SUMPRODUCT(ABS('05_Variance_Bridge'!C{bridge_rows['BRIDGE_DIFF']}:G{bridge_rows['BRIDGE_DIFF']}))", '<1.5'),
-        ("Forecast Plausibility: Min Quarterly NI > $1B", "04_Model_Forecast Block 1", f"=MIN('04_Model_Forecast'!C{fcst_map['B1_ROW_NET_INC']}:L{fcst_map['B1_ROW_NET_INC']})", '>1000'),
+        (f"Forecast Plausibility: Min Quarterly NI > {min_ni_label}", "04_Model_Forecast Block 1", f"=MIN('04_Model_Forecast'!C{fcst_map['B1_ROW_NET_INC']}:L{fcst_map['B1_ROW_NET_INC']})", f'>{min_ni_floor}'),
         ("Valid Active Scenario Selected", "03_Drivers_Assumptions!$C$4", "=IF(OR('03_Drivers_Assumptions'!$C$4=\"BASE\",'03_Drivers_Assumptions'!$C$4=\"BULL\",'03_Drivers_Assumptions'!$C$4=\"BEAR\"),1,0)", '=1'),
         ("Driver Bounds: Deposit Beta in [0, 1]", "03_Drivers_Assumptions!B7:D7", "=IF(AND(MIN('03_Drivers_Assumptions'!B7:D7)>=0,MAX('03_Drivers_Assumptions'!B7:D7)<=1),1,0)", '=1'),
         ("Driver Bounds: Comp Blend [0,1], Tax [0,1], Neg-PCL Stress [0,0.10]", "03_Drivers_Assumptions!B17:B20", "=IF(AND('03_Drivers_Assumptions'!B17>=0,'03_Drivers_Assumptions'!B17<=1,'03_Drivers_Assumptions'!B18>=0,'03_Drivers_Assumptions'!B19<=1,'03_Drivers_Assumptions'!B18<='03_Drivers_Assumptions'!B19,'03_Drivers_Assumptions'!B20>=0,'03_Drivers_Assumptions'!B20<=0.10),1,0)", '=1'),
         ("Driver Bounds: NII Sens [0,0.15], Rate [-3,3], Growth/Infl [0.7,1.3], Unrate [-1.5,5]", "03_Drivers_Assumptions!B8:D13", "=IF(AND(MIN('03_Drivers_Assumptions'!B8:D8)>=0,MAX('03_Drivers_Assumptions'!B8:D8)<=0.15,MIN('03_Drivers_Assumptions'!B9:D9)>=-3,MAX('03_Drivers_Assumptions'!B9:D9)<=3,MIN('03_Drivers_Assumptions'!B10:D12)>=0.7,MAX('03_Drivers_Assumptions'!B10:D12)<=1.3,MIN('03_Drivers_Assumptions'!B13:D13)>=-1.5,MAX('03_Drivers_Assumptions'!B13:D13)<=5,MIN('03_Drivers_Assumptions'!B15:B15)>=0,MAX('03_Drivers_Assumptions'!B15:B15)<=2,MIN('03_Drivers_Assumptions'!B16:B16)>=0,MAX('03_Drivers_Assumptions'!B16:B16)<=1),1,0)", '=1'),
-        ("Block 2 Scenario Matrix Plausibility (Min NI > $1B)", "04_Model_Forecast!C31:M31", f"=MIN('04_Model_Forecast'!C{fcst_map['B2_ROW_NET_INC']}:M{fcst_map['B2_ROW_NET_INC']})", '>1000'),
+        (f"Block 2 Scenario Matrix Plausibility (Min NI > {min_ni_label})", "04_Model_Forecast!C31:M31", f"=MIN('04_Model_Forecast'!C{fcst_map['B2_ROW_NET_INC']}:M{fcst_map['B2_ROW_NET_INC']})", f'>{min_ni_floor}'),
     ]
 
     for i, (cat, scope, expr, cond) in enumerate(residual_checks):
@@ -1178,21 +1266,40 @@ def recalculate_with_libreoffice(xlsx_path: Path) -> bool:
     return True
 
 
-def build_workbook(db_path: Path | str = DB_PATH, out_path: Path | str = OUTPUT_XLSX) -> tuple[Path, bool]:
-    """Build and recalculate the 6-tab institutional FP&A Excel workbook."""
-    data = _load_workbook_inputs(db_path)
+def build_workbook(
+    entity_id: str = "JPM",
+    db_path: Path | str = DB_PATH,
+    out_path: Path | str | None = None,
+) -> tuple[Path, bool]:
+    """Build and recalculate the 6-tab institutional FP&A Excel workbook for one entity."""
+    data = _load_workbook_inputs(db_path, entity_id=entity_id)
     wb = openpyxl.Workbook()
     default_ws = wb.active
 
-    hist_map = _build_historical_tab(wb, data["hist"], data["hist24"], data["sig_map"], data["sig24_map"], data["macro_q24"], data["macro_q26"])
-    refs = _build_drivers_tab(wb, hist_map, data["naive_fy25"])
-    fcst_map = _build_forecast_tab(wb, hist_map, refs)
+    hist_map = _build_historical_tab(
+        wb,
+        data["hist"],
+        data["hist24"],
+        data["sig_map"],
+        data["sig24_map"],
+        data["macro_q24"],
+        data["macro_q26"],
+        entity_id=entity_id,
+    )
+    refs = _build_drivers_tab(
+        wb,
+        hist_map,
+        data["naive_fy25"],
+        median_pos_pcl_25=data["median_pos_pcl_25"],
+        median_pos_pcl_26=data["median_pos_pcl_26"],
+    )
+    fcst_map = _build_forecast_tab(wb, hist_map, refs, entity_id=entity_id)
     bridge_rows = _build_variance_bridge_tab(wb, hist_map, fcst_map)
-    _build_exec_summary_tab(wb, hist_map, fcst_map, bridge_rows, refs)
-    _build_checks_tab(wb, data["hist"], hist_map, fcst_map, bridge_rows)
+    _build_exec_summary_tab(wb, hist_map, fcst_map, bridge_rows, refs, entity_id=entity_id)
+    _build_checks_tab(wb, data["hist"], hist_map, fcst_map, bridge_rows, entity_id=entity_id)
 
     wb.remove(default_ws)
-    out_file = Path(out_path)
+    out_file = Path(out_path) if out_path is not None else workbook_path_for(entity_id)
     out_file.parent.mkdir(parents=True, exist_ok=True)
     wb.save(out_file)
 
@@ -1200,11 +1307,38 @@ def build_workbook(db_path: Path | str = DB_PATH, out_path: Path | str = OUTPUT_
     return out_file, recalc_ok
 
 
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build per-bank live-formula FP&A Excel workbooks.")
+    parser.add_argument(
+        "--entity",
+        choices=(*ENTITIES, "ALL"),
+        default="ALL",
+        help="Target entity workbook to build (default: ALL).",
+    )
+    parser.add_argument(
+        "--allow-uncalculated",
+        action="store_true",
+        help="Exit 0 even if LibreOffice headless recalculation is unavailable.",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    allow_uncalc = "--allow-uncalculated" in sys.argv
-    out_file, recalc_ok = build_workbook()
-    size_kb = out_file.stat().st_size / 1024.0
-    print(f"Built Excel workbook: {out_file} ({size_kb:.1f} KB)")
-    print(f"LibreOffice headless recalculation: {'SUCCEEDED' if recalc_ok else 'FAILED'}")
-    if not recalc_ok and not allow_uncalc:
+    args = _parse_args()
+    targets = list(ENTITIES) if args.entity == "ALL" else [args.entity]
+    all_ok = True
+    for eid in targets:
+        out_file, recalc_ok = build_workbook(entity_id=eid)
+        size_kb = out_file.stat().st_size / 1024.0
+        print(f"[{eid}] Built Excel workbook: {out_file} ({size_kb:.1f} KB)")
+        print(f"[{eid}] LibreOffice headless recalculation: {'SUCCEEDED' if recalc_ok else 'FAILED'}")
+        if not recalc_ok:
+            all_ok = False
+    if not all_ok and not args.allow_uncalculated:
         sys.exit(1)
+
+    from src.export_excel_preview import export_previews
+
+    preview_stats = export_previews(targets)
+    for eid, size_b in preview_stats.items():
+        print(f"[{eid}] Exported preview JSON: web/public/data/preview/{eid}.json ({size_b:,} bytes)")
