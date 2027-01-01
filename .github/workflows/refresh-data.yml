@@ -1,5 +1,9 @@
 name: Refresh Data
 
+# Note (M8): Weekly refresh ingests new US GAAP SEC filings and ALFRED macro vintages.
+# Model cutoffs (2024-12-31, 2026-11-06) advance only on explicit quarterly releases,
+# and IFRS 9 peers (HSBC, STAN) refresh manually from IR Data Packs (data/ifrs/raw/ is gitignored).
+
 on:
   schedule:
     - cron: "0 11 * * 1"
@@ -20,11 +24,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libreoffice-calc
-          pip install -r requirements.txt
-      - name: Refresh SEC, IFRS, models, workbooks, previews & JSON
+          pip install -r requirements.txt ruff
+      - name: Lint & refresh SEC, IFRS, models, workbooks, previews & JSON
         env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |
+          ruff check --select F821 src tests
           python src/ingest_fred.py
           python src/ingest_sec.py --entity ALL
           python src/ingest_sec_xbrl.py --entity ALL
@@ -36,20 +41,59 @@ jobs:
           python src/export_excel_preview.py --entity ALL
           python src/export_web_json.py
           pytest -v
-      - name: Commit updated data only when changed
+      - name: Check semantic JSON diff (ignore generated_at_utc)
         id: check_diff
+        run: |
+          python - << 'EOF'
+          import json, os, pathlib, subprocess
+
+          files = sorted(
+              [str(p).replace("\\", "/") for p in pathlib.Path("web/public/data").glob("*.json")]
+              + [str(p).replace("\\", "/") for p in pathlib.Path("web/public/data/preview").glob("*.json")]
+          )
+
+          def strip_volatile(obj):
+              if isinstance(obj, dict):
+                  return {
+                      k: strip_volatile(v)
+                      for k, v in obj.items()
+                      if k not in ("generated_at_utc", "col_widths")
+                  }
+              if isinstance(obj, list):
+                  return [strip_volatile(x) for x in obj]
+              return obj
+
+          changed = []
+          for f in files:
+              res = subprocess.run(["git", "show", f"HEAD:{f}"], capture_output=True, text=True)
+              if res.returncode != 0:
+                  changed.append(f)
+                  continue
+              cur = pathlib.Path(f).read_text(encoding="utf-8")
+              if strip_volatile(json.loads(res.stdout)) != strip_volatile(json.loads(cur)):
+                  changed.append(f)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as gh_out:
+              if changed:
+                  print("Semantic data changes detected:", changed)
+                  gh_out.write("DATA_CHANGED=true\n")
+              else:
+                  print("No semantic data changes detected (timestamps/binary churn only).")
+                  gh_out.write("DATA_CHANGED=false\n")
+          EOF
+      - name: Commit updated data only when semantic values changed
+        if: steps.check_diff.outputs.DATA_CHANGED == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/ output/ web/public/data/
-          if git diff --cached --quiet; then
-            echo "DATA_CHANGED=false" >> "$GITHUB_OUTPUT"
-            echo "No new data changes detected; skipping commit and webhook."
-          else
-            echo "DATA_CHANGED=true" >> "$GITHUB_OUTPUT"
-            git commit -m "chore(data): refresh quarterly filings and rebuild artifacts"
-            git push origin HEAD:main
-          fi
+          git commit -m "chore(data): refresh quarterly filings and rebuild artifacts"
+          git push origin HEAD:main
+      - name: Discard timestamp/binary churn when unchanged
+        if: steps.check_diff.outputs.DATA_CHANGED != 'true'
+        run: |
+          git checkout -- data/ output/ web/public/data/
+          echo "Working tree restored; skipping commit and webhook."
       - name: Send webhook alert when new data was committed
         if: steps.check_diff.outputs.DATA_CHANGED == 'true' && env.DISCORD_WEBHOOK_URL != ''
         env:

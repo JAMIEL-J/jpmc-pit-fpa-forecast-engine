@@ -235,7 +235,20 @@ export default function App() {
         const fresh = (await pRes.json()) as PeersSummary;
         setPeers(fresh);
         const bumped = evaluateSeenPeriods(fresh);
-        if (bumped.length === 0) {
+        if (bumped.length > 0) {
+          // Reload all companion summary JSONs and active workbook preview so UI stays in sync (L1).
+          const targetId = region === 'UK' ? selectedUkEntity : selectedEntity;
+          const [lRes, bRes, sRes, prRes] = await Promise.all([
+            fetch('/data/backtest_leaderboard.json', { cache: 'no-store' }),
+            fetch('/data/variance_bridges.json', { cache: 'no-store' }),
+            fetch('/data/significant_items.json', { cache: 'no-store' }),
+            fetch(`/data/preview/${targetId}.json`, { cache: 'no-store' }),
+          ]);
+          if (lRes.ok) setLeaderboard((await lRes.json()) as BacktestLeaderboard);
+          if (bRes.ok) setBridges((await bRes.json()) as VarianceBridges);
+          if (sRes.ok) setSigItems((await sRes.json()) as SignificantItemsData);
+          if (prRes.ok) setPreview((await prRes.json()) as WorkbookPreview);
+        } else {
           const { maxPeriod } = parsePeriodsFromSummary(fresh);
           const displayMax = maxPeriod !== '—' ? maxPeriod : maxLatestPeriod;
           setUpToDateToast(
@@ -250,7 +263,14 @@ export default function App() {
     } finally {
       setCheckingUpdates(false);
     }
-  }, [evaluateSeenPeriods, maxLatestPeriod, pollWorkflowRun]);
+  }, [
+    evaluateSeenPeriods,
+    maxLatestPeriod,
+    pollWorkflowRun,
+    region,
+    selectedEntity,
+    selectedUkEntity,
+  ]);
 
   const handleDismissNewQuarters = useCallback(() => {
     if (Object.keys(currentPeriodsMap).length > 0) {
@@ -349,7 +369,7 @@ export default function App() {
                 type="button"
                 onClick={handleCheckUpdates}
                 disabled={checkingUpdates}
-                title={`All banks latest quarter: ${maxLatestPeriod} · Workflow status: ${runStatus.label}`}
+                title={`All banks latest quarter: ${maxLatestPeriod} · Workflow status: ${runStatus.label} · Weekly refresh tracks new US GAAP SEC filings & macro vintages; model cutoffs (2024-12-31, 2026-11-06) advance on explicit quarterly releases; HSBC/STAN update manually from IR Data Packs.`}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-medium text-[#2F3437] transition-colors hover:border-[#D4D3CE] hover:bg-[#FFFFFF] disabled:opacity-60"
               >
                 <span
