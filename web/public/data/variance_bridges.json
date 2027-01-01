@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T05:03:02Z",
+  "generated_at_utc": "2027-01-01T05:19:00Z",
   "excluded_peers": [],
   "annual": [
     {
@@ -68,10 +68,10 @@
       "NIE_COMP_VAR": -1898.6,
       "NIE_OTHER_VAR": -1372.9,
       "NII_VAR": 5747.0,
-      "NIR_VAR": 280.5,
-      "ONE_OFF_VAR": 0.0,
-      "PCL_VAR": 2749.0,
-      "TAX_VAR": -1255.1
+      "NIR_VAR": 2540.5,
+      "ONE_OFF_VAR": 173.8,
+      "PCL_VAR": 269.0,
+      "TAX_VAR": -1208.9
     },
     {
       "entity_id": "MS",
@@ -368,10 +368,10 @@
       "NIE_COMP_VAR": -576.1,
       "NIE_OTHER_VAR": -740.7,
       "NII_VAR": 1755.0,
-      "NIR_VAR": -361.2,
-      "ONE_OFF_VAR": 0.0,
-      "PCL_VAR": 2532.0,
-      "TAX_VAR": -558.7
+      "NIR_VAR": 1898.8,
+      "ONE_OFF_VAR": 173.8,
+      "PCL_VAR": 52.0,
+      "TAX_VAR": -512.5
     },
     {
       "entity_id": "MS",

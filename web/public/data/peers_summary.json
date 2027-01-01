@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2027-01-01T05:03:02Z",
+  "generated_at_utc": "2027-01-01T05:19:00Z",
   "comparison_warning": null,
   "excluded_peers": [],
   "peers": [
@@ -89,7 +89,7 @@
       "unscreened_periods": [
         "2022",
         "2024 Q2-Q4",
-        "2025",
+        "2025 Q1-Q3",
         "2026"
       ]
     },

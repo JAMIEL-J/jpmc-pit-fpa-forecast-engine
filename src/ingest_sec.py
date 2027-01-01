@@ -61,6 +61,8 @@ SIGNIFICANT_ITEMS: list[tuple[str, str, str, str, float, str, str]] = [
     ("GS", "2023-09-30", "NIE", "GreenSky intangible assets write-down (10-K/10-Q)", 506.0, "2023-11-03", _filing_index_url(ENTITY_CIKS["GS"], "0000886982-23-000011")),
     ("GS", "2023-12-31", "NIE", "FDIC special assessment", 529.0, "2024-02-23", _filing_index_url(ENTITY_CIKS["GS"], "0000886982-24-000006")),
     ("GS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 71.0, "2024-05-03", _filing_index_url(ENTITY_CIKS["GS"], "0000886982-24-000016")),
+    ("GS", "2025-12-31", "NIR", "Apple Card portfolio markdown & termination", -2260.0, "2026-02-25", _filing_index_url(ENTITY_CIKS["GS"], "0000886982-26-000091")),
+    ("GS", "2025-12-31", "PCL", "Apple Card transition reserve release", -2480.0, "2026-02-25", _filing_index_url(ENTITY_CIKS["GS"], "0000886982-26-000091")),
     ("MS", "2023-12-31", "NIE", "FDIC special assessment", 286.0, "2024-02-22", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000300")),
     ("MS", "2023-12-31", "NIE", "Legal charge (Q4 2023)", 249.0, "2024-02-22", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000300")),
     ("MS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 42.0, "2024-05-03", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000322")),

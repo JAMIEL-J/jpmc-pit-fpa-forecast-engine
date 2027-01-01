@@ -23,7 +23,7 @@ All entity-year backtests are benchmarked against a **Naive Trailing-4Q Core Per
 | **GS** | 58,283.0 | 64.4% | 32.4% | -1.9%* | -38.4% | -39.5% | -24.7% | -26.4% |
 | **MS** | 70,645.0 | 68.4% | 41.4% | 0.5% | -25.0% | -26.4% | -29.1% | -30.7% |
 
-*\*`GS` FY25 Credit Cost (`-1.9%`) reflects an unscreened Q4 '25 `PCL` of `-$2,123.0M` (reserve release); in `model_engine.py`, negative `base_pcl` falls back to historical positive median `PCL` (`MEDIAN_POS_PCL`, mirrored in Excel). `C` FY25 `BEAR` `NET_INC = -$1,869.1M` reflects a stressed `BEAR PCL = $21,178.7M` under the `+2.5pp UNRATE` shock on Citigroup's card-heavy credit cost base (`12.0%` of revenue).*
+*\*`GS` FY25 Credit Cost (`-1.9%`) reflects the reported Q4 '25 `PCL` of `-$2,123.0M`, driven by the disclosed **`-$2,480.0M` Apple Card transition reserve release** (offset by a `-$2,260.0M` `NIR` portfolio markdown/termination obligation, FY25 10-K `0000886982-26-000091`). Both items are now screened in `significant_items`, bringing Core Q4 '25 `PCL` to `+$357.0M`. `C` FY25 `BEAR` `NET_INC = -$1,869.1M` reflects a stressed `BEAR PCL = $21,178.7M` under the `+2.5pp UNRATE` shock on Citigroup's card-heavy credit cost base (`12.0%` of revenue).*
 
 ### FY25 Core Scenario Range vs. Naive Persistence (`NET_INC`, $M)
 
@@ -82,7 +82,7 @@ All 6 US G-SIBs pass the strict **`$1.5M`** GAAP tie gate across all 19 quarters
 
 1. **Manual Significant Items Curation & `UNSCREENED` Periods:** `significant_items` are manually curated from SEC filings/earnings releases (`FDIC special assessments` screened for Q4 '23 & Q1 '24 across all 6 banks).
    - **`BAC`, `C`, `WFC`, `MS` `UNSCREENED` periods:** `2022`, `2023 Q1–Q3`, `2024 Q2–Q4`, `2025`, `2026`.
-   - **`GS` `UNSCREENED` periods:** `2022`, `2024 Q2–Q4`, `2025`, `2026` (including Q4 '25 `PCL = -$2,123.0M`).
+   - **`GS` `UNSCREENED` periods:** `2022`, `2024 Q2–Q4`, `2025 Q1–Q3`, `2026` (Q4 '25 Apple Card transition items screened: `PCL -$2,480.0M`, `NIR -$2,260.0M`).
    - **`JPM`:** Manually reviewed for major items (`2023–2026`); not guaranteed exhaustive.
 2. **US GAAP Consolidated Only (`NET_INC` & `BAC` Accounting-Change Basis Disclosures):**
    - **`C` and `WFC`** use `IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest` (pre-NCI / continuing ops) and **`MS`** uses `ProfitLoss`, whereas **`JPM`**, **`BAC`**, and **`GS`** use `NetIncomeLoss` so `PTI - TAX == NET_INC` ties exactly across all 19 quarters.

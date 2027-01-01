@@ -62,9 +62,9 @@ ENTITY_SIG_LABELS: dict[str, dict[str, str]] = {
         "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
     },
     "GS": {
-        "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
+        "SIG_NIR": "Significant Items in NIR (Apple Card Transition)",
         "SIG_NIE": "Significant Items in NIE (GreenSky / FDIC)",
-        "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
+        "SIG_PCL": "Significant Items in PCL (Apple Card Reserve Release)",
     },
     "MS": {
         "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
