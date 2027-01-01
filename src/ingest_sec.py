@@ -66,6 +66,10 @@ SIGNIFICANT_ITEMS: list[tuple[str, str, str, str, float, str, str]] = [
     ("MS", "2024-03-31", "NIE", "FDIC special assessment adjustment", 42.0, "2024-05-03", _filing_index_url(ENTITY_CIKS["MS"], "0000895421-24-000322")),
     ("WFC", "2023-12-31", "NIE", "FDIC special assessment", 1900.0, "2024-02-20", _filing_index_url(ENTITY_CIKS["WFC"], "0000072971-24-000064")),
     ("WFC", "2024-03-31", "NIE", "FDIC special assessment adjustment", 284.0, "2024-05-02", _filing_index_url(ENTITY_CIKS["WFC"], "0000072971-24-000129")),
+    ("BAC", "2023-12-31", "NIE", "FDIC special assessment", 2100.0, "2024-02-20", _filing_index_url("0000070858", "0000070858-24-000122")),
+    ("BAC", "2024-03-31", "NIE", "FDIC special assessment adjustment", 700.0, "2024-04-30", _filing_index_url("0000070858", "0000070858-24-000156")),
+    ("C", "2023-12-31", "NIE", "FDIC special assessment", 1700.0, "2024-02-23", _filing_index_url("0000831001", "0000831001-24-000033")),
+    ("C", "2024-03-31", "NIE", "FDIC special assessment adjustment", 251.0, "2024-05-03", _filing_index_url("0000831001", "0000831001-24-000051")),
 ]
 
 BASE_METRIC_SPECS: dict[str, tuple[tuple[str, ...], str]] = {

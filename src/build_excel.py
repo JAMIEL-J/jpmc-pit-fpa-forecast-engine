@@ -26,21 +26,40 @@ OUTPUT_XLSX = OUTPUT_DIR / "JPM_FY25_FY26_FPA_Model.xlsx"
 
 ENTITY_NAMES: dict[str, str] = {
     "JPM": "JPMorgan Chase & Co.",
+    "BAC": "Bank of America Corporation",
+    "C": "Citigroup Inc.",
+    "WFC": "Wells Fargo & Company",
     "GS": "The Goldman Sachs Group, Inc.",
     "MS": "Morgan Stanley",
-    "WFC": "Wells Fargo & Company",
 }
 ENTITY_SHORT: dict[str, str] = {
     "JPM": "JPMorgan Chase",
+    "BAC": "Bank of America",
+    "C": "Citigroup",
+    "WFC": "Wells Fargo",
     "GS": "Goldman Sachs",
     "MS": "Morgan Stanley",
-    "WFC": "Wells Fargo",
 }
 ENTITY_SIG_LABELS: dict[str, dict[str, str]] = {
     "JPM": {
         "SIG_NIR": "Significant Items in NIR (Visa / First Republic)",
         "SIG_NIE": "Significant Items in NIE (FDIC / Foundation)",
         "SIG_PCL": "Significant Items in PCL (Apple Card Reserve)",
+    },
+    "BAC": {
+        "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
+        "SIG_NIE": "Significant Items in NIE (FDIC Special Assessment)",
+        "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
+    },
+    "C": {
+        "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
+        "SIG_NIE": "Significant Items in NIE (FDIC Special Assessment)",
+        "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
+    },
+    "WFC": {
+        "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
+        "SIG_NIE": "Significant Items in NIE (FDIC Special Assessment)",
+        "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
     },
     "GS": {
         "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
@@ -52,17 +71,14 @@ ENTITY_SIG_LABELS: dict[str, dict[str, str]] = {
         "SIG_NIE": "Significant Items in NIE (FDIC / Legal Charge)",
         "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
     },
-    "WFC": {
-        "SIG_NIR": "Significant Items in NIR (Disclosed One-Offs)",
-        "SIG_NIE": "Significant Items in NIE (FDIC Special Assessment)",
-        "SIG_PCL": "Significant Items in PCL (Disclosed One-Offs)",
-    },
 }
 ENTITY_MIN_NI_FLOOR: dict[str, int] = {
     "JPM": 1000,
+    "BAC": 1000,
+    "C": 100,
+    "WFC": 1000,
     "GS": 100,
     "MS": 100,
-    "WFC": 1000,
 }
 
 
@@ -1173,8 +1189,8 @@ def _build_exec_summary_tab(
     )
     ws["A40"].font = FONT_SUBTITLE
     ws["A41"] = (
-        "• MS NCI Basis (Peer Comparison): MS uses ProfitLoss for NET_INC (includes ~$38M–$56M/qtr "
-        "noncontrolling interest), whereas JPM and GS use NetIncomeLoss."
+        "• NET_INC Basis (Big-6 Peer Comparison): C and WFC use IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest "
+        "(pre-NCI / continuing ops) and MS uses ProfitLoss; JPM, BAC, and GS use NetIncomeLoss."
     )
     ws["A41"].font = FONT_SUBTITLE
 

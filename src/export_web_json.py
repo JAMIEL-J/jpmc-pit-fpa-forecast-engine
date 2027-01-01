@@ -13,24 +13,15 @@ from src.regime_map import comparison_warning, get_regime_spec
 
 WEB_DATA_DIR = Path(__file__).resolve().parent.parent / "web" / "public" / "data"
 
-EXCLUDED_PEERS = [
-    {
-        "entity_id": "BAC",
-        "name": "Bank of America",
-        "reason": "Q1 2023 PCL ($931.0M reported vs. $797.0M standard us-gaap tags in companyfacts) uses a custom `bac:` XBRL extension tag ($134.0M gap) not exposed by SEC EDGAR companyfacts.",
-    },
-    {
-        "entity_id": "C",
-        "name": "Citigroup",
-        "reason": "SEC EDGAR companyfacts (CIK0000831001.json) stops at 2025-12-31 (zero 2026 rows) and omits multi-tag HTM/AFS/HFS credit-loss components ($41M-$188M/qtr GAAP tie gap).",
-    },
-]
+EXCLUDED_PEERS: list[dict[str, str]] = []
 
 UNSCREENED_PERIODS: dict[str, list[str]] = {
     "JPM": ["manual_review_completed_not_exhaustive"],
+    "BAC": ["2022", "2023 Q1-Q3", "2024 Q2-Q4", "2025", "2026"],
+    "C": ["2022", "2023 Q1-Q3", "2024 Q2-Q4", "2025", "2026"],
+    "WFC": ["2022", "2023 Q1-Q3", "2024 Q2-Q4", "2025", "2026"],
     "GS": ["2022", "2024 Q2-Q4", "2025", "2026"],
     "MS": ["2022", "2023 Q1-Q3", "2024 Q2-Q4", "2025", "2026"],
-    "WFC": ["2022", "2023 Q1-Q3", "2024 Q2-Q4", "2025", "2026"],
 }
 
 
@@ -60,7 +51,7 @@ def export_all(
             FROM raw_sec_line_items
             WHERE segment = 'CONSOLIDATED'
             GROUP BY entity_id
-            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'GS' THEN 2 WHEN 'MS' THEN 3 WHEN 'WFC' THEN 4 ELSE 5 END, entity_id;
+            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END, entity_id;
             """
         ).fetchall()
 
@@ -143,7 +134,7 @@ def export_all(
             JOIN bench b USING (entity_id, run_id)
             JOIN act a ON a.entity_id = f.entity_id
                 AND a.fiscal_year = (CASE f.run_id WHEN 'FY24_ROLLING_ORIGIN' THEN 2024 ELSE 2025 END)
-            ORDER BY fy, CASE f.entity_id WHEN 'JPM' THEN 1 WHEN 'GS' THEN 2 WHEN 'MS' THEN 3 ELSE 4 END;
+            ORDER BY fy, CASE f.entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END;
             """
         ).fetchall()
 
@@ -171,7 +162,7 @@ def export_all(
             """
             SELECT entity_id, run_id, scenario, period_end, component, net_inc_impact_m
             FROM variance_bridge
-            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'GS' THEN 2 WHEN 'MS' THEN 3 ELSE 4 END, period_end, component;
+            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END, period_end, component;
             """
         ).fetchall()
 
@@ -213,7 +204,7 @@ def export_all(
             """
             SELECT entity_id, period_end, metric_id, item_name, amount_usd_m, filing_date, source_url
             FROM significant_items
-            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'GS' THEN 2 WHEN 'MS' THEN 3 ELSE 4 END, period_end, metric_id;
+            ORDER BY CASE entity_id WHEN 'JPM' THEN 1 WHEN 'BAC' THEN 2 WHEN 'C' THEN 3 WHEN 'WFC' THEN 4 WHEN 'GS' THEN 5 WHEN 'MS' THEN 6 ELSE 7 END, period_end, metric_id;
             """
         ).fetchall()
         sig_items = [

@@ -10,7 +10,7 @@ import duckdb
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DATA_DIR = ROOT / "web" / "public" / "data"
 DB_PATH = ROOT / "output" / "jpmc_fpa.duckdb"
-REQUIRED_ENTITIES = {"JPM", "GS", "MS", "WFC"}
+REQUIRED_ENTITIES = {"JPM", "BAC", "C", "WFC", "GS", "MS"}
 REQUIRED_FILES = (
     "peers_summary.json",
     "backtest_leaderboard.json",
@@ -29,12 +29,12 @@ def _load_strict(path: Path) -> dict:
 
 
 def test_all_json_files_valid_and_nan_free() -> None:
-    """All 4 JSON files must exist, parse strictly without NaN/Inf, and list excluded peers."""
+    """All 4 JSON files must exist, parse strictly without NaN/Inf, and have excluded_peers as a list."""
     for fname in REQUIRED_FILES:
         data = _load_strict(WEB_DATA_DIR / fname)
         assert "generated_at_utc" in data
-        excluded_ids = {p["entity_id"] for p in data["excluded_peers"]}
-        assert excluded_ids == {"BAC", "C"}
+        assert isinstance(data["excluded_peers"], list)
+        assert data["excluded_peers"] == []
 
 
 def test_json_matches_duckdb_totals_within_1m() -> None:

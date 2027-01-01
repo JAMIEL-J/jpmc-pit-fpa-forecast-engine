@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.db import DB_PATH, get_connection, init_db
 
 # Excluded: BAC (Q1'23 custom `bac:` PCL tag, $134M gap) and C (no 2026 companyfacts, composite PCL gap)
-ENTITIES = ("JPM", "GS", "MS", "WFC")
+ENTITIES = ("JPM", "BAC", "C", "WFC", "GS", "MS")
 STATUTORY_TAX_RATE = 0.21
 NEG_PCL_BEAR_RATE = 0.02
 

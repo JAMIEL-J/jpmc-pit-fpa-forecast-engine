@@ -1,4 +1,4 @@
-export type EntityId = 'JPM' | 'GS' | 'MS' | 'WFC';
+export type EntityId = 'JPM' | 'BAC' | 'C' | 'WFC' | 'GS' | 'MS';
 
 export type CellFmt = 'currency' | 'pct' | 'int' | 'text';
 
