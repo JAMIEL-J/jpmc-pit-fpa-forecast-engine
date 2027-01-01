@@ -13,7 +13,6 @@ import { BacktestSection } from './components/BacktestSection';
 import { ChecksSummary } from './components/ChecksSummary';
 import { ExcelPreview } from './components/ExcelPreview';
 import { PeerComparison } from './components/PeerComparison';
-import { formatPctFromRatio } from './utils/format';
 import type {
   BacktestLeaderboard,
   EntityId,
@@ -383,36 +382,6 @@ export default function App() {
   const generatedAt =
     preview?.generated_at_utc ?? peers?.generated_at_utc ?? '—';
 
-  const regionPeerStats = useMemo(() => {
-    const list = (peers?.peers ?? []).filter((p) =>
-      isUk ? p.accounting_std !== 'US_GAAP' : p.accounting_std === 'US_GAAP'
-    );
-    const effs = list
-      .map((p) => p.efficiency_ratio)
-      .filter((v): v is number => v !== null);
-    const creds = list
-      .map((p) => p.credit_cost_ratio)
-      .filter((v): v is number => v !== null)
-      .sort((a, b) => a - b);
-    const avgEff =
-      effs.length > 0 ? effs.reduce((a, b) => a + b, 0) / effs.length : null;
-    const medCred =
-      creds.length === 0
-        ? null
-        : creds.length % 2 === 1
-          ? creds[Math.floor(creds.length / 2)]
-          : (creds[creds.length / 2 - 1] + creds[creds.length / 2]) / 2;
-    const latest = list
-      .map((p) => p.latest_period_end)
-      .reduce((a, b) => (a >= b ? a : b), '—');
-    return {
-      count: list.length,
-      avgEff,
-      medCred,
-      latest,
-    };
-  }, [peers, isUk]);
-
   return (
     <div className="min-h-screen bg-[#F7F6F3] text-[#2F3437]">
       {/* Minimal Editorial Header with Top-Level US / UK Slicer */}
@@ -629,52 +598,7 @@ export default function App() {
         )}
 
         {activeTab === 'peers' && (
-          <div className="animate-reveal space-y-6">
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] px-5 py-4">
-                <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[#787774]">
-                  Active Peers
-                </p>
-                <p className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-[#111111] tabular-nums">
-                  {regionPeerStats.count}
-                </p>
-                <p className="mt-0.5 text-[11px] text-[#9B9A97]">
-                  {isUk ? 'IFRS 9 · UK G-SIBs' : 'US GAAP · Big-6'}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] px-5 py-4">
-                <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[#787774]">
-                  Avg Efficiency
-                </p>
-                <p className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-[#111111] tabular-nums">
-                  {formatPctFromRatio(regionPeerStats.avgEff)}
-                </p>
-                <p className="mt-0.5 text-[11px] text-[#9B9A97]">FY25 NIE / Rev</p>
-              </div>
-              <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] px-5 py-4">
-                <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[#787774]">
-                  Median Credit Cost
-                </p>
-                <p className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-[#111111] tabular-nums">
-                  {formatPctFromRatio(regionPeerStats.medCred)}
-                </p>
-                <p className="mt-0.5 text-[11px] text-[#9B9A97]">
-                  {isUk ? 'FY25 ECL / Rev' : 'FY25 PCL / Rev'}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] px-5 py-4">
-                <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[#787774]">
-                  Latest Quarter
-                </p>
-                <p className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-[#111111] tabular-nums">
-                  {regionPeerStats.latest}
-                </p>
-                <p className="mt-0.5 text-[11px] text-[#9B9A97]">
-                  19 qtrs ingested
-                </p>
-              </div>
-            </div>
-
+          <div className="animate-reveal">
             <PeerComparison
               data={peers}
               region={region}

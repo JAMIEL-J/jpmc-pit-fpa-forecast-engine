@@ -98,12 +98,11 @@ export function WorkbookCharts({ charts, sheetName }: WorkbookChartsProps) {
                         />
                         <XAxis
                           dataKey="name"
-                          tick={{ fill: '#787774', fontSize: 10 }}
+                          tick={{ fill: '#787774', fontSize: 10.5 }}
                           axisLine={{ stroke: '#D8D6D0' }}
                           tickLine={false}
-                          angle={-15}
-                          textAnchor="end"
-                          height={40}
+                          interval={0}
+                          height={28}
                         />
                         <YAxis
                           tickFormatter={formatAxisM}
@@ -173,12 +172,11 @@ export function WorkbookCharts({ charts, sheetName }: WorkbookChartsProps) {
                           <>
                             <XAxis
                               dataKey="name"
-                              tick={{ fill: '#787774', fontSize: 10 }}
+                              tick={{ fill: '#787774', fontSize: 10.5 }}
                               axisLine={{ stroke: '#D8D6D0' }}
                               tickLine={false}
-                              angle={-15}
-                              textAnchor="end"
-                              height={42}
+                              interval={0}
+                              height={28}
                             />
                             <YAxis
                               tickFormatter={formatAxisM}
