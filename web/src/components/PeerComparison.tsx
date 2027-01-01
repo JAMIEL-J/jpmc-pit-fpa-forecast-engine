@@ -52,7 +52,9 @@ export function PeerComparison({
             </span>
           )}
         </div>
-        <span className="text-[11px] text-[#9B9A97]">peers_summary.json</span>
+        <span className="text-[11px] text-[#9B9A97] tabular-nums">
+          Window: FY25 (Q1 &apos;25–Q4 &apos;25) · peers_summary.json
+        </span>
       </div>
 
       <div className="overflow-x-auto">

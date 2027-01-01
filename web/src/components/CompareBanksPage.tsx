@@ -261,7 +261,16 @@ export function CompareBanksPage({ data }: CompareBanksPageProps) {
           </button>
         </div>
         <span className="text-[11px] text-[#9B9A97] tabular-nums">
-          bank_compare.json · {data.banks.length} entities · Income-statement drivers only
+          {subPage === 'drivers'
+            ? periodMode === 'ltm'
+              ? `Window: LTM ending ${data.banks[0]?.latest_period_end ?? '—'} (last 4 quarters)`
+              : `Window: Latest Qtr (${data.banks[0]?.latest_period_end ?? '—'})`
+            : h2hPeriod === 'fy25_base'
+              ? 'Window: FY25 Core BASE vs. Naive'
+              : h2hPeriod === 'ltm'
+                ? `Window: LTM ending ${bankA?.latest_period_end ?? '—'}`
+                : `Window: Latest Qtr (${bankA?.latest_period_end ?? '—'})`}{' '}
+          · bank_compare.json
         </span>
       </div>
 
@@ -355,6 +364,14 @@ export function CompareBanksPage({ data }: CompareBanksPageProps) {
 
           {/* Sortable Comparison Matrix */}
           <div className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FFFFFF]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAEAEA] bg-[#FFFFFF] px-4 py-2.5 text-[11px] text-[#787774]">
+              <span className="font-medium text-[#2F3437]">
+                {periodMode === 'ltm'
+                  ? `Showing LTM (trailing 4 quarters ending ${data.banks[0]?.latest_period_end ?? '—'})`
+                  : `Showing Latest Quarter (${data.banks[0]?.latest_period_end ?? '—'})`}
+              </span>
+              <span>Peer Matrix shows full-year FY25 (Q1 &apos;25–Q4 &apos;25)</span>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
