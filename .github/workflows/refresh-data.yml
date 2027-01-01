@@ -1,0 +1,60 @@
+name: Refresh Data
+
+on:
+  schedule:
+    - cron: "0 11 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install LibreOffice & Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-calc
+          pip install -r requirements.txt
+      - name: Refresh SEC, IFRS, models, workbooks, previews & JSON
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          python src/ingest_fred.py
+          python src/ingest_sec.py --entity ALL
+          python src/ingest_sec_xbrl.py --entity ALL
+          python src/ingest_ifrs_csv.py
+          python src/model_engine.py
+          python src/variance_bridge.py
+          python src/ifrs_pipeline.py
+          python src/build_excel.py --entity ALL
+          python src/export_excel_preview.py --entity ALL
+          python src/export_web_json.py
+          pytest -v
+      - name: Commit updated data only when changed
+        id: check_diff
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ output/ web/public/data/
+          if git diff --cached --quiet; then
+            echo "DATA_CHANGED=false" >> "$GITHUB_OUTPUT"
+            echo "No new data changes detected; skipping commit and webhook."
+          else
+            echo "DATA_CHANGED=true" >> "$GITHUB_OUTPUT"
+            git commit -m "chore(data): refresh quarterly filings and rebuild artifacts"
+            git push origin HEAD:main
+          fi
+      - name: Send webhook alert when new data was committed
+        if: steps.check_diff.outputs.DATA_CHANGED == 'true' && env.DISCORD_WEBHOOK_URL != ''
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          curl -sS -X POST -H "Content-Type: application/json" \
+            -d '{"content":"Vintageline: new quarterly filing data ingested and rebuilt on main."}' \
+            "$DISCORD_WEBHOOK_URL"

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Download, RefreshCw, X } from 'lucide-react';
 import { BacktestSection } from './components/BacktestSection';
 import { ExcelPreview } from './components/ExcelPreview';
 import { PeerComparison } from './components/PeerComparison';
@@ -19,6 +19,46 @@ const US_ENTITIES: EntityId[] = ['JPM', 'BAC', 'C', 'WFC', 'GS', 'MS'];
 const UK_ENTITIES: UkEntityId[] = ['HSBC', 'STAN'];
 const RAW_REPO_BASE =
   'https://raw.githubusercontent.com/JAMIEL-J/jpmc-pit-fpa-forecast-engine/main';
+const SEEN_PERIODS_KEY = 'vintageline_seen_periods';
+const REFRESH_RUNS_URL =
+  'https://api.github.com/repos/JAMIEL-J/jpmc-pit-fpa-forecast-engine/actions/workflows/refresh-data.yml/runs?per_page=1';
+
+type RunState = 'idle' | 'running' | 'failed';
+
+interface WorkflowRunStatus {
+  state: RunState;
+  lastRunAt: string | null;
+  url: string | null;
+}
+
+function readSeenPeriods(): Record<string, string> | null {
+  try {
+    const raw = window.localStorage.getItem(SEEN_PERIODS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, string>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSeenPeriods(map: Record<string, string>): void {
+  try {
+    window.localStorage.setItem(SEEN_PERIODS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota / privacy mode failures.
+  }
+}
+
+function formatRunTime(iso: string | null): string {
+  if (!iso) return 'not yet run';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return dt.toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+}
 
 export default function App() {
   const [region, setRegion] = useState<Region>('US');
@@ -36,6 +76,147 @@ export default function App() {
   const [previewLoading, setPreviewLoading] = useState<boolean>(true);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
+  const [newQuarters, setNewQuarters] = useState<string[]>([]);
+  const [runStatus, setRunStatus] = useState<WorkflowRunStatus>({
+    state: 'idle',
+    lastRunAt: null,
+    url: null,
+  });
+  const [checkingUpdates, setCheckingUpdates] = useState<boolean>(false);
+  const [upToDateToast, setUpToDateToast] = useState<string | null>(null);
+
+  const currentPeriodsMap = useMemo<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    if (!peers) return map;
+    for (const p of peers.peers) {
+      map[p.entity_id] = p.latest_period_end;
+    }
+    return map;
+  }, [peers]);
+
+  const maxLatestPeriod = useMemo<string>(() => {
+    const vals = Object.values(currentPeriodsMap);
+    if (vals.length === 0) return '—';
+    return vals.reduce((a, b) => (a >= b ? a : b));
+  }, [currentPeriodsMap]);
+
+  const evaluateSeenPeriods = useCallback((summary: PeersSummary): string[] => {
+    const nextMap: Record<string, string> = {};
+    for (const p of summary.peers) {
+      nextMap[p.entity_id] = p.latest_period_end;
+    }
+    const stored = readSeenPeriods();
+    if (!stored) {
+      // First visit: silently seed localStorage so no false banner appears.
+      writeSeenPeriods(nextMap);
+      setNewQuarters([]);
+      return [];
+    }
+    const bumped: string[] = [];
+    for (const p of summary.peers) {
+      const prev = stored[p.entity_id];
+      if (prev && p.latest_period_end > prev) {
+        bumped.push(`${p.entity_id} ${p.latest_period_end}`);
+      }
+    }
+    setNewQuarters(bumped);
+    return bumped;
+  }, []);
+
+  const pollWorkflowRun = useCallback(async (): Promise<WorkflowRunStatus> => {
+    try {
+      const res = await fetch(REFRESH_RUNS_URL, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) {
+        const fallback: WorkflowRunStatus = {
+          state: 'idle',
+          lastRunAt: null,
+          url: null,
+        };
+        setRunStatus(fallback);
+        return fallback;
+      }
+      const data = (await res.json()) as {
+        workflow_runs?: Array<{
+          status?: string;
+          conclusion?: string | null;
+          updated_at?: string;
+          created_at?: string;
+          html_url?: string;
+        }>;
+      };
+      const latest = data.workflow_runs?.[0];
+      if (!latest) {
+        const empty: WorkflowRunStatus = {
+          state: 'idle',
+          lastRunAt: null,
+          url: null,
+        };
+        setRunStatus(empty);
+        return empty;
+      }
+      const isRunning =
+        latest.status === 'in_progress' ||
+        latest.status === 'queued' ||
+        latest.status === 'waiting';
+      const isFailed =
+        !isRunning &&
+        latest.conclusion != null &&
+        latest.conclusion !== 'success' &&
+        latest.conclusion !== 'skipped';
+      const next: WorkflowRunStatus = {
+        state: isRunning ? 'running' : isFailed ? 'failed' : 'idle',
+        lastRunAt: latest.updated_at ?? latest.created_at ?? null,
+        url: latest.html_url ?? null,
+      };
+      setRunStatus(next);
+      return next;
+    } catch {
+      const fallback: WorkflowRunStatus = {
+        state: 'idle',
+        lastRunAt: null,
+        url: null,
+      };
+      setRunStatus(fallback);
+      return fallback;
+    }
+  }, []);
+
+  const handleCheckUpdates = useCallback(async () => {
+    setCheckingUpdates(true);
+    setUpToDateToast(null);
+    try {
+      const [pRes, wf] = await Promise.all([
+        fetch('/data/peers_summary.json', { cache: 'no-store' }),
+        pollWorkflowRun(),
+      ]);
+      if (pRes.ok) {
+        const fresh = (await pRes.json()) as PeersSummary;
+        setPeers(fresh);
+        const bumped = evaluateSeenPeriods(fresh);
+        if (bumped.length === 0) {
+          const latestMax = fresh.peers
+            .map((p) => p.latest_period_end)
+            .reduce((a, b) => (a >= b ? a : b), '—');
+          const lastTs = formatRunTime(wf.lastRunAt);
+          setUpToDateToast(
+            `Up to date — no new quarters released. All banks are on the latest available quarter (${latestMax}). Last checked: ${lastTs}.`
+          );
+        }
+      }
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }, [evaluateSeenPeriods, pollWorkflowRun]);
+
+  const handleDismissNewQuarters = useCallback(() => {
+    if (Object.keys(currentPeriodsMap).length > 0) {
+      writeSeenPeriods(currentPeriodsMap);
+    }
+    setNewQuarters([]);
+  }, [currentPeriodsMap]);
+
   useEffect(() => {
     let active = true;
     async function loadSummaryData() {
@@ -46,7 +227,11 @@ export default function App() {
         fetch('/data/significant_items.json'),
       ]);
       if (!active) return;
-      if (pRes.ok) setPeers((await pRes.json()) as PeersSummary);
+      if (pRes.ok) {
+        const summary = (await pRes.json()) as PeersSummary;
+        setPeers(summary);
+        evaluateSeenPeriods(summary);
+      }
       if (lRes.ok) setLeaderboard((await lRes.json()) as BacktestLeaderboard);
       if (bRes.ok) setBridges((await bRes.json()) as VarianceBridges);
       if (sRes.ok) setSigItems((await sRes.json()) as SignificantItemsData);
@@ -54,10 +239,11 @@ export default function App() {
     loadSummaryData().catch((err) => {
       console.error('Failed to load dashboard JSON:', err);
     });
+    pollWorkflowRun();
     return () => {
       active = false;
     };
-  }, []);
+  }, [evaluateSeenPeriods, pollWorkflowRun]);
 
   useEffect(() => {
     const targetId = region === 'UK' ? selectedUkEntity : selectedEntity;
@@ -114,9 +300,42 @@ export default function App() {
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-[12px] text-[#787774] tabular-nums">
-              Generated {generatedAt} · Zero client-side P&amp;L math
-            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-[#787774] tabular-nums">
+              <span>Generated {generatedAt} · Zero client-side P&amp;L math</span>
+              <span className="text-[#EAEAEA]">|</span>
+              <button
+                type="button"
+                onClick={handleCheckUpdates}
+                disabled={checkingUpdates}
+                title={`All banks latest quarter: ${maxLatestPeriod} · Last workflow run: ${formatRunTime(runStatus.lastRunAt)}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-medium text-[#2F3437] transition-colors hover:border-[#D4D3CE] hover:bg-[#FFFFFF] disabled:opacity-60"
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    runStatus.state === 'running'
+                      ? 'animate-pulse bg-[#9A6700]'
+                      : runStatus.state === 'failed'
+                        ? 'bg-[#C44545]'
+                        : 'bg-[#3B7A57]'
+                  }`}
+                />
+                <span>
+                  {runStatus.state === 'running'
+                    ? 'Refresh running'
+                    : runStatus.state === 'failed'
+                      ? 'Refresh failed'
+                      : 'Check for updates'}
+                </span>
+                <span className="text-[#9B9A97]">
+                  · {formatRunTime(runStatus.lastRunAt)}
+                </span>
+                <RefreshCw
+                  className={`h-3 w-3 text-[#787774] ${
+                    checkingUpdates ? 'animate-spin' : ''
+                  }`}
+                />
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -196,6 +415,48 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Release Notification Banners */}
+      {(newQuarters.length > 0 || upToDateToast) && (
+        <div className="mx-auto max-w-[1360px] px-6 pt-4">
+          {newQuarters.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#3B7A57]/25 bg-[#EDF3EC] px-4 py-2.5 text-[13px] text-[#2F5D44]">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#3B7A57]" />
+                <span>
+                  <span className="font-semibold">New quarter ingested:</span>{' '}
+                  {newQuarters.join(', ')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleDismissNewQuarters}
+                className="inline-flex items-center gap-1 rounded-md border border-[#3B7A57]/25 bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-medium text-[#2F5D44] transition-colors hover:bg-[#F7F6F3]"
+              >
+                <X className="h-3 w-3" />
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {upToDateToast && newQuarters.length === 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EAEAEA] bg-[#FFFFFF] px-4 py-2.5 text-[12.5px] text-[#2F3437]">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-[#3B7A57]" />
+                <span className="tabular-nums">{upToDateToast}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUpToDateToast(null)}
+                aria-label="Close notification"
+                className="rounded p-1 text-[#787774] transition-colors hover:bg-[#F7F6F3] hover:text-[#111111]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main Content — Fully Scoped to Selected Region */}
       <main className="mx-auto max-w-[1360px] space-y-6 px-6 py-8">
