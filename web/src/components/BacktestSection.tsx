@@ -19,6 +19,7 @@ interface BacktestSectionProps {
   sigItems: SignificantItemsData | null;
   region: 'US' | 'UK';
   selectedEntity: EntityId;
+  section?: 'all' | 'backtest' | 'audit';
 }
 
 const UK_ENTITY_SET = new Set(['HSBC', 'STAN']);
@@ -53,8 +54,11 @@ export function BacktestSection({
   sigItems,
   region,
   selectedEntity,
+  section = 'all',
 }: BacktestSectionProps) {
   const isUk = region === 'UK';
+  const showBacktest = section === 'all' || section === 'backtest';
+  const showAudit = section === 'all' || section === 'audit';
   const [cutoff, setCutoff] = useState<CutoffFilter>('FY25_PSEUDO_OOS');
 
   const filteredRecords = useMemo(() => {
@@ -94,6 +98,7 @@ export function BacktestSection({
   return (
     <section className="space-y-6">
       {/* Backtest Leaderboard */}
+      {showBacktest && (
       <div className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FFFFFF]">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#EAEAEA] px-6 py-4">
           <div>
@@ -213,10 +218,16 @@ export function BacktestSection({
           </table>
         </div>
       </div>
+      )}
 
       {/* Additive NI Variance Bridge + Significant Items Audit Log */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div
+        className={`grid grid-cols-1 gap-6 ${
+          section === 'all' ? 'lg:grid-cols-2' : ''
+        }`}
+      >
         {/* Additive NI Bridge Chart */}
+        {showBacktest && (
         <div className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FFFFFF]">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAEAEA] px-6 py-4">
             <div>
@@ -313,8 +324,10 @@ export function BacktestSection({
             </div>
           )}
         </div>
+        )}
 
         {/* Significant Items Audit Log */}
+        {showAudit && (
         <div className="overflow-hidden rounded-xl border border-[#EAEAEA] bg-[#FFFFFF]">
           <div className="flex items-center justify-between border-b border-[#EAEAEA] px-6 py-4">
             <div className="flex items-center gap-2">
@@ -396,6 +409,7 @@ export function BacktestSection({
             )}
           </div>
         </div>
+        )}
       </div>
     </section>
   );

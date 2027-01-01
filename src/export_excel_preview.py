@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import openpyxl
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import column_index_from_string, get_column_letter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.model_engine import ENTITIES
@@ -63,6 +63,113 @@ def _sanitize_value(val: object) -> str | int | float | bool | None:
     if isinstance(val, date):
         return val.isoformat()
     return str(val)
+
+
+_RANGE_REF_RE = re.compile(
+    r"^(?:(?:'([^']+)'|([A-Za-z0-9_]+))!)?"
+    r"\$?([A-Z]{1,3})\$?(\d+)"
+    r"(?::\$?([A-Z]{1,3})\$?(\d+))?$"
+)
+
+
+def _resolve_range_values(wb_v: openpyxl.Workbook, default_sheet: str, ref: str | None) -> list[object]:
+    """Read cached values from an Excel sheet/range reference into a flat list."""
+    if not ref:
+        return []
+    m = _RANGE_REF_RE.match(ref.strip())
+    if not m:
+        return []
+    q_sheet, u_sheet, c1, r1, c2, r2 = m.groups()
+    sname = q_sheet or u_sheet or default_sheet
+    if sname not in wb_v.sheetnames:
+        return []
+    ws = wb_v[sname]
+    col_start = column_index_from_string(c1)
+    row_start = int(r1)
+    col_end = column_index_from_string(c2) if c2 else col_start
+    row_end = int(r2) if r2 else row_start
+    vals: list[object] = []
+    for r in range(row_start, row_end + 1):
+        for c in range(col_start, col_end + 1):
+            vals.append(_sanitize_value(ws.cell(row=r, column=c).value))
+    return vals
+
+
+def _extract_chart_title(chart: object) -> str:
+    """Extract plain text title from an openpyxl chart object if present."""
+    title_obj = getattr(chart, "title", None)
+    if title_obj is None:
+        return ""
+    tx = getattr(title_obj, "tx", None)
+    rich = getattr(tx, "rich", None) if tx is not None else None
+    if rich is not None:
+        parts: list[str] = []
+        for para in getattr(rich, "p", None) or []:
+            for run in getattr(para, "r", None) or []:
+                t = getattr(run, "t", None)
+                if t:
+                    parts.append(str(t))
+        return "".join(parts).strip()
+    str_ref = getattr(tx, "strRef", None) if tx is not None else None
+    if str_ref is not None and getattr(str_ref, "f", None):
+        return str(str_ref.f)
+    return ""
+
+
+def _extract_sheet_charts(ws_f: openpyxl.worksheet.worksheet.Worksheet, wb_v: openpyxl.Workbook, sname: str) -> list[dict[str, object]]:
+    """Extract lightweight chart descriptors + cached series values from ws._charts."""
+    out: list[dict[str, object]] = []
+    for ch in getattr(ws_f, "_charts", None) or []:
+        cls_name = type(ch).__name__
+        ch_type_attr = getattr(ch, "type", None)
+        if "Line" in cls_name:
+            ctype = "line"
+        elif ch_type_attr == "bar":
+            ctype = "bar"
+        else:
+            ctype = "column"
+
+        title = _extract_chart_title(ch)
+        categories: list[str] = []
+        series_list: list[dict[str, object]] = []
+        for idx, s in enumerate(getattr(ch, "series", None) or []):
+            if not categories:
+                cat_obj = getattr(s, "cat", None)
+                cat_ref = (
+                    getattr(cat_obj, "strRef", None)
+                    or getattr(cat_obj, "numRef", None)
+                ) if cat_obj is not None else None
+                if cat_ref is not None and getattr(cat_ref, "f", None):
+                    categories = [
+                        "" if v is None else str(v)
+                        for v in _resolve_range_values(wb_v, sname, cat_ref.f)
+                    ]
+
+            tx_obj = getattr(s, "tx", None)
+            s_name = getattr(tx_obj, "v", None) if tx_obj is not None else None
+            if not s_name and tx_obj is not None:
+                tx_ref = getattr(tx_obj, "strRef", None)
+                if tx_ref is not None and getattr(tx_ref, "f", None):
+                    resolved_tx = _resolve_range_values(wb_v, sname, tx_ref.f)
+                    s_name = str(resolved_tx[0]) if resolved_tx and resolved_tx[0] is not None else None
+            if not s_name:
+                s_name = f"Series {idx + 1}"
+
+            val_obj = getattr(s, "val", None)
+            val_ref = getattr(val_obj, "numRef", None) if val_obj is not None else None
+            raw_vals = _resolve_range_values(wb_v, sname, val_ref.f) if (val_ref is not None and getattr(val_ref, "f", None)) else []
+            num_vals = [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v in raw_vals]
+
+            series_list.append({"name": s_name, "values": num_vals})
+
+        if series_list:
+            out.append({
+                "title": title,
+                "type": ctype,
+                "categories": categories,
+                "series": series_list,
+            })
+    return out
 
 
 def _infer_fmt(num_fmt: str | None, value: object) -> str:
@@ -135,6 +242,7 @@ def export_workbook_preview(
             "max_col": max_col,
             "col_widths": col_widths,
             "cells": cells,
+            "charts": _extract_sheet_charts(ws_f, wb_v, sname),
         }
 
     wb_f.close()

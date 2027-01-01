@@ -9,11 +9,24 @@ export interface PreviewCell {
   refs: string[];
 }
 
+export interface ChartSeries {
+  name: string;
+  values: Array<number | null>;
+}
+
+export interface SheetChart {
+  title: string;
+  type: 'bar' | 'column' | 'line';
+  categories: string[];
+  series: ChartSeries[];
+}
+
 export interface SheetData {
   max_row: number;
   max_col: number;
   col_widths: Record<string, number>;
   cells: Record<string, PreviewCell>;
+  charts?: SheetChart[];
 }
 
 export interface WorkbookPreview {

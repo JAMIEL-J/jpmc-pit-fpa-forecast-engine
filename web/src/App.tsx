@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Download, RefreshCw, X } from 'lucide-react';
+import {
+  Activity,
+  CheckCircle2,
+  Download,
+  FileCheck2,
+  RefreshCw,
+  Table2,
+  Users,
+  X,
+} from 'lucide-react';
 import { BacktestSection } from './components/BacktestSection';
+import { ChecksSummary } from './components/ChecksSummary';
 import { ExcelPreview } from './components/ExcelPreview';
 import { PeerComparison } from './components/PeerComparison';
+import { formatPctFromRatio } from './utils/format';
 import type {
   BacktestLeaderboard,
   EntityId,
@@ -14,6 +25,31 @@ import type {
 
 export type Region = 'US' | 'UK';
 type UkEntityId = 'HSBC' | 'STAN';
+type AppTab = 'workbook' | 'peers' | 'backtest' | 'audit';
+
+const NAV_TABS: Array<{
+  id: AppTab;
+  label: string;
+  Icon: typeof Table2;
+}> = [
+  { id: 'workbook', label: 'Live Workbook', Icon: Table2 },
+  { id: 'peers', label: 'Peer Matrix', Icon: Users },
+  { id: 'backtest', label: 'Backtest & Bridge', Icon: Activity },
+  { id: 'audit', label: 'Audit Log', Icon: FileCheck2 },
+];
+
+function readInitialTab(): AppTab {
+  const hash = window.location.hash.replace(/^#/, '');
+  if (
+    hash === 'workbook' ||
+    hash === 'peers' ||
+    hash === 'backtest' ||
+    hash === 'audit'
+  ) {
+    return hash;
+  }
+  return 'workbook';
+}
 
 const US_ENTITIES: EntityId[] = ['JPM', 'BAC', 'C', 'WFC', 'GS', 'MS'];
 const UK_ENTITIES: UkEntityId[] = ['HSBC', 'STAN'];
@@ -99,8 +135,13 @@ function formatRunTime(iso: string | null): string {
 
 export default function App() {
   const [region, setRegion] = useState<Region>('US');
+  const [activeTab, setActiveTab] = useState<AppTab>(readInitialTab);
   const [selectedEntity, setSelectedEntity] = useState<EntityId>('JPM');
   const [selectedUkEntity, setSelectedUkEntity] = useState<UkEntityId>('HSBC');
+
+  useEffect(() => {
+    window.history.replaceState(null, '', `#${activeTab}`);
+  }, [activeTab]);
 
   const [peers, setPeers] = useState<PeersSummary | null>(null);
   const [leaderboard, setLeaderboard] = useState<BacktestLeaderboard | null>(
@@ -342,6 +383,36 @@ export default function App() {
   const generatedAt =
     preview?.generated_at_utc ?? peers?.generated_at_utc ?? '—';
 
+  const regionPeerStats = useMemo(() => {
+    const list = (peers?.peers ?? []).filter((p) =>
+      isUk ? p.accounting_std !== 'US_GAAP' : p.accounting_std === 'US_GAAP'
+    );
+    const effs = list
+      .map((p) => p.efficiency_ratio)
+      .filter((v): v is number => v !== null);
+    const creds = list
+      .map((p) => p.credit_cost_ratio)
+      .filter((v): v is number => v !== null)
+      .sort((a, b) => a - b);
+    const avgEff =
+      effs.length > 0 ? effs.reduce((a, b) => a + b, 0) / effs.length : null;
+    const medCred =
+      creds.length === 0
+        ? null
+        : creds.length % 2 === 1
+          ? creds[Math.floor(creds.length / 2)]
+          : (creds[creds.length / 2 - 1] + creds[creds.length / 2]) / 2;
+    const latest = list
+      .map((p) => p.latest_period_end)
+      .reduce((a, b) => (a >= b ? a : b), '—');
+    return {
+      count: list.length,
+      avgEff,
+      medCred,
+      latest,
+    };
+  }, [peers, isUk]);
+
   return (
     <div className="min-h-screen bg-[#F7F6F3] text-[#2F3437]">
       {/* Minimal Editorial Header with Top-Level US / UK Slicer */}
@@ -518,36 +589,129 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Content — Fully Scoped to Selected Region */}
+      {/* Pinned 4-Tab Navigation Bar */}
+      <nav
+        aria-label="Primary sections"
+        className="border-b border-[#EAEAEA] bg-[#FFFFFF]"
+      >
+        <div className="mx-auto flex max-w-[1360px] items-center gap-1 overflow-x-auto px-6">
+          {NAV_TABS.map(({ id, label, Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-[12.5px] font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? 'border-[#111111] text-[#111111]'
+                    : 'border-transparent text-[#787774] hover:border-[#D4D3CE] hover:text-[#111111]'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" strokeWidth={1.8} />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Main Content — Active Tab Scoped to Selected Region */}
       <main className="mx-auto max-w-[1360px] space-y-6 px-6 py-8">
-        <div className="animate-reveal">
-          <ExcelPreview
-            preview={preview}
-            loading={previewLoading}
-            error={previewError}
-          />
-        </div>
+        {activeTab === 'workbook' && (
+          <div className="animate-reveal">
+            <ExcelPreview
+              preview={preview}
+              loading={previewLoading}
+              error={previewError}
+            />
+          </div>
+        )}
 
-        <div className="animate-reveal" style={{ animationDelay: '60ms' }}>
-          <PeerComparison
-            data={peers}
-            region={region}
-            selectedEntity={selectedEntity}
-            onSelectEntity={setSelectedEntity}
-            onSelectUkEntity={setSelectedUkEntity}
-            selectedUkEntity={selectedUkEntity}
-          />
-        </div>
+        {activeTab === 'peers' && (
+          <div className="animate-reveal space-y-6">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] px-5 py-4">
+                <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[#787774]">
+                  Active Peers
+                </p>
+                <p className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-[#111111] tabular-nums">
+                  {regionPeerStats.count}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#9B9A97]">
+                  {isUk ? 'IFRS 9 · UK G-SIBs' : 'US GAAP · Big-6'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] px-5 py-4">
+                <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[#787774]">
+                  Avg Efficiency
+                </p>
+                <p className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-[#111111] tabular-nums">
+                  {formatPctFromRatio(regionPeerStats.avgEff)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#9B9A97]">FY25 NIE / Rev</p>
+              </div>
+              <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] px-5 py-4">
+                <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[#787774]">
+                  Median Credit Cost
+                </p>
+                <p className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-[#111111] tabular-nums">
+                  {formatPctFromRatio(regionPeerStats.medCred)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#9B9A97]">
+                  {isUk ? 'FY25 ECL / Rev' : 'FY25 PCL / Rev'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#EAEAEA] bg-[#FFFFFF] px-5 py-4">
+                <p className="text-[11px] font-medium uppercase tracking-[0.05em] text-[#787774]">
+                  Latest Quarter
+                </p>
+                <p className="mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-[#111111] tabular-nums">
+                  {regionPeerStats.latest}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#9B9A97]">
+                  19 qtrs ingested
+                </p>
+              </div>
+            </div>
 
-        <div className="animate-reveal" style={{ animationDelay: '120ms' }}>
-          <BacktestSection
-            leaderboard={leaderboard}
-            bridges={bridges}
-            sigItems={sigItems}
-            region={region}
-            selectedEntity={activeAnyEntity}
-          />
-        </div>
+            <PeerComparison
+              data={peers}
+              region={region}
+              selectedEntity={selectedEntity}
+              onSelectEntity={setSelectedEntity}
+              onSelectUkEntity={setSelectedUkEntity}
+              selectedUkEntity={selectedUkEntity}
+            />
+          </div>
+        )}
+
+        {activeTab === 'backtest' && (
+          <div className="animate-reveal">
+            <BacktestSection
+              leaderboard={leaderboard}
+              bridges={bridges}
+              sigItems={sigItems}
+              region={region}
+              selectedEntity={activeAnyEntity}
+              section="backtest"
+            />
+          </div>
+        )}
+
+        {activeTab === 'audit' && (
+          <div className="animate-reveal space-y-6">
+            <ChecksSummary preview={preview} />
+            <BacktestSection
+              leaderboard={leaderboard}
+              bridges={bridges}
+              sigItems={sigItems}
+              region={region}
+              selectedEntity={activeAnyEntity}
+              section="audit"
+            />
+          </div>
+        )}
       </main>
 
       {/* Minimal Governance Footer */}

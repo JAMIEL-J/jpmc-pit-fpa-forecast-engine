@@ -19,6 +19,7 @@ import {
   Table2,
 } from 'lucide-react';
 import type { WorkbookPreview } from '../types';
+import { WorkbookCharts } from './WorkbookCharts';
 import {
   colIndexToLetter,
   expandSameSheetPrecedents,
@@ -932,6 +933,11 @@ export function ExcelPreview({ preview, loading, error }: ExcelPreviewProps) {
           </tbody>
         </table>
       </div>
+
+      {/* Embedded Excel Charts (collapsible, rendered from preview cached values) */}
+      {!isFullscreen && sheetData?.charts && sheetData.charts.length > 0 && (
+        <WorkbookCharts charts={sheetData.charts} sheetName={activeSheet} />
+      )}
 
       {/* Subtle Legend */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#EAEAEA] bg-[#FBFBFA] px-4 py-2 text-[11px] text-[#787774] sm:px-6 sm:py-2.5">
