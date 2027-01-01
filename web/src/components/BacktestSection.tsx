@@ -19,8 +19,20 @@ interface BacktestSectionProps {
   sigItems: SignificantItemsData | null;
   region: 'US' | 'UK';
   selectedEntity: EntityId;
+  onSelectAnyEntity?: (entityId: string) => void;
   section?: 'all' | 'backtest' | 'audit';
 }
+
+const ALL_BRIDGE_ENTITIES = [
+  'JPM',
+  'BAC',
+  'C',
+  'WFC',
+  'GS',
+  'MS',
+  'HSBC',
+  'STAN',
+];
 
 const UK_ENTITY_SET = new Set(['HSBC', 'STAN']);
 
@@ -54,6 +66,7 @@ export function BacktestSection({
   sigItems,
   region,
   selectedEntity,
+  onSelectAnyEntity,
   section = 'all',
 }: BacktestSectionProps) {
   const isUk = region === 'UK';
@@ -63,12 +76,16 @@ export function BacktestSection({
 
   const filteredRecords = useMemo(() => {
     if (!leaderboard) return [];
-    const regionScoped = leaderboard.records.filter((r) =>
-      isUk ? UK_ENTITY_SET.has(r.entity_id) : !UK_ENTITY_SET.has(r.entity_id)
-    );
-    if (cutoff === 'ALL') return regionScoped;
-    return regionScoped.filter((r) => r.run_id === cutoff);
-  }, [leaderboard, cutoff, isUk]);
+    // On Backtest & Bridge tab, show all 8 banks (dropdown picks any bank for the bridge chart).
+    const base =
+      section === 'backtest'
+        ? leaderboard.records
+        : leaderboard.records.filter((r) =>
+            isUk ? UK_ENTITY_SET.has(r.entity_id) : !UK_ENTITY_SET.has(r.entity_id)
+          );
+    if (cutoff === 'ALL') return base;
+    return base.filter((r) => r.run_id === cutoff);
+  }, [leaderboard, cutoff, isUk, section]);
 
   const entityBridge = useMemo(() => {
     if (!bridges) return null;
@@ -238,11 +255,28 @@ export function BacktestSection({
                 Reported Actual minus Core BASE Forecast
               </p>
             </div>
-            {entityBridge && (
-              <span className="rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-3 py-1 text-[12px] font-semibold text-[#111111] tabular-nums">
-                Total: {formatSignedUsdM(entityBridge.total_bridge_m)}
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              {onSelectAnyEntity && (
+                <select
+                  aria-label="Select bank for variance bridge"
+                  value={selectedEntity}
+                  onChange={(e) => onSelectAnyEntity(e.target.value)}
+                  className="rounded-md border border-[#EAEAEA] bg-[#F7F6F3] px-2.5 py-1 text-[12px] font-medium text-[#111111]"
+                >
+                  {ALL_BRIDGE_ENTITIES.map((eid) => (
+                    <option key={eid} value={eid}>
+                      {eid}
+                      {eid === 'HSBC' || eid === 'STAN' ? ' (UK · IFRS 9)' : ' (US · GAAP)'}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {entityBridge && (
+                <span className="rounded-full border border-[#EAEAEA] bg-[#F7F6F3] px-3 py-1 text-[12px] font-semibold text-[#111111] tabular-nums">
+                  Total: {formatSignedUsdM(entityBridge.total_bridge_m)}
+                </span>
+              )}
+            </div>
           </div>
 
           {entityBridge ? (

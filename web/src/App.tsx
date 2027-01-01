@@ -385,6 +385,8 @@ export default function App() {
   }, [selectedEntity, selectedUkEntity, region]);
 
   const isUk = region === 'UK';
+  const showHeaderSelectors =
+    activeTab === 'workbook' || activeTab === 'audit';
   const activeAnyEntity = (isUk ? selectedUkEntity : selectedEntity) as EntityId;
   const downloadUrl = `${RAW_REPO_BASE}/output/${activeAnyEntity}_FY25_FY26_FPA_Model.xlsx`;
   const generatedAt =
@@ -446,8 +448,9 @@ export default function App() {
             </div>
           </div>
 
+          {showHeaderSelectors && (
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Global US / UK Region Slicer */}
+            {/* Region Slicer (Live Workbook & Audit Log only) */}
             <div className="flex rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-0.5">
               <button
                 type="button"
@@ -521,6 +524,7 @@ export default function App() {
               Download .xlsx
             </a>
           </div>
+          )}
         </div>
       </header>
 
@@ -606,13 +610,33 @@ export default function App() {
         )}
 
         {activeTab === 'peers' && (
-          <div className="animate-reveal">
+          <div className="animate-reveal space-y-6">
             <PeerComparison
               data={peers}
-              region={region}
+              region="US"
               selectedEntity={selectedEntity}
-              onSelectEntity={setSelectedEntity}
-              onSelectUkEntity={setSelectedUkEntity}
+              onSelectEntity={(eid) => {
+                setRegion('US');
+                setSelectedEntity(eid);
+              }}
+              onSelectUkEntity={(eid) => {
+                setRegion('UK');
+                setSelectedUkEntity(eid);
+              }}
+              selectedUkEntity={selectedUkEntity}
+            />
+            <PeerComparison
+              data={peers}
+              region="UK"
+              selectedEntity={selectedEntity}
+              onSelectEntity={(eid) => {
+                setRegion('US');
+                setSelectedEntity(eid);
+              }}
+              onSelectUkEntity={(eid) => {
+                setRegion('UK');
+                setSelectedUkEntity(eid);
+              }}
               selectedUkEntity={selectedUkEntity}
             />
           </div>
@@ -632,6 +656,15 @@ export default function App() {
               sigItems={sigItems}
               region={region}
               selectedEntity={activeAnyEntity}
+              onSelectAnyEntity={(eid) => {
+                if (eid === 'HSBC' || eid === 'STAN') {
+                  setRegion('UK');
+                  setSelectedUkEntity(eid);
+                } else {
+                  setRegion('US');
+                  setSelectedEntity(eid as EntityId);
+                }
+              }}
               section="backtest"
             />
           </div>
