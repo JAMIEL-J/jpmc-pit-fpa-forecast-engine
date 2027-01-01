@@ -114,6 +114,26 @@ def _create_tables(con: duckdb.DuckDBPyConnection) -> None:
         """
     )
 
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS raw_balance_sheet_items (
+            entity_id       VARCHAR NOT NULL,
+            accounting_std  VARCHAR NOT NULL,
+            reporting_ccy   VARCHAR NOT NULL DEFAULT 'USD',
+            statement_type  VARCHAR NOT NULL,
+            metric_id       VARCHAR NOT NULL,
+            period_end      DATE NOT NULL,
+            fiscal_year     INTEGER NOT NULL,
+            fiscal_quarter  INTEGER NOT NULL,
+            value           DOUBLE,
+            filing_date     DATE NOT NULL,
+            source_tag      VARCHAR NOT NULL,
+            source_url      VARCHAR NOT NULL,
+            PRIMARY KEY (entity_id, metric_id, period_end, filing_date)
+        );
+        """
+    )
+
 
 def _create_pit_view(
     con: duckdb.DuckDBPyConnection, view_name: str, cutoff_date: str
@@ -154,6 +174,30 @@ def init_db(db_path: Path | str = DB_PATH) -> Path:
         con.execute("DROP VIEW IF EXISTS v_pit_2026_10_31;")
         for view_name, cutoff_date in PIT_CUTOFFS:
             _create_pit_view(con, view_name, cutoff_date)
+        con.execute(
+            """
+            CREATE OR REPLACE VIEW v_bs_pit_2026_11_06 AS
+            SELECT
+                entity_id,
+                accounting_std,
+                reporting_ccy,
+                statement_type,
+                metric_id,
+                period_end,
+                fiscal_year,
+                fiscal_quarter,
+                value,
+                filing_date,
+                source_tag,
+                source_url
+            FROM raw_balance_sheet_items
+            WHERE filing_date <= DATE '2026-11-06'
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY entity_id, metric_id, period_end
+                ORDER BY filing_date DESC
+            ) = 1;
+            """
+        )
     return path
 
 

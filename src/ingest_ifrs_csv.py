@@ -31,6 +31,15 @@ REQUIRED_COLUMNS = (
 )
 
 CORE_METRICS = {"NII", "NIR", "NET_REV", "NIE", "PCL", "PTI", "TAX", "NET_INC"}
+BS_METRICS = {
+    "TOTAL_ASSETS",
+    "TOTAL_LIABILITIES",
+    "TOTAL_LOANS",
+    "TOTAL_DEPOSITS",
+    "TOTAL_EQUITY",
+    "CET1_RATIO",
+}
+BS_TOLERANCE_USD_M = 5.0
 
 METRIC_DISPLAY_NAMES: dict[str, str] = {
     "NII": "Net Interest Income",
@@ -106,6 +115,7 @@ def ingest_ifrs_directory(
     csv_files = sorted(dir_path.glob("*.csv"))
 
     out_rows: list[dict[str, object]] = []
+    bs_rows: list[dict[str, object]] = []
     entity_summary: dict[str, tuple[int, str, str]] = {}
 
     for csv_path in csv_files:
@@ -116,12 +126,36 @@ def ingest_ifrs_directory(
 
         # Group by (entity_id, period_end, filing_date) to validate every quarter strictly
         grouped: dict[tuple[str, str, str], dict[str, float]] = {}
+        bs_grouped: dict[tuple[str, str, str], dict[str, float | None]] = {}
         for row in rows:
             eid = row["entity_id"].strip()
             p_end = date.fromisoformat(row["period_end"].strip()).isoformat()
             f_date = date.fromisoformat(row["filing_date"].strip()).isoformat()
             mid = row["metric_id"].strip()
-            val = float(row["value_m"])
+            raw_val = row["value_m"].strip()
+
+            if mid in BS_METRICS:
+                val_opt = float(raw_val) if raw_val != "" else None
+                bs_grouped.setdefault((eid, p_end, f_date), {})[mid] = val_opt
+                bs_rows.append(
+                    {
+                        "entity_id": eid,
+                        "accounting_std": row["accounting_regime"].strip() or "IFRS_9",
+                        "reporting_ccy": row["currency"].strip() or "USD",
+                        "statement_type": "CAPITAL" if mid == "CET1_RATIO" else "BALANCE_SHEET",
+                        "metric_id": mid,
+                        "period_end": p_end,
+                        "fiscal_year": int(row["fiscal_year"]),
+                        "fiscal_quarter": int(row["fiscal_quarter"]),
+                        "value": val_opt,
+                        "filing_date": f_date,
+                        "source_tag": row["ecl_stage_note"].strip(),
+                        "source_url": row["source_url"].strip(),
+                    }
+                )
+                continue
+
+            val = float(raw_val)
             grouped.setdefault((eid, p_end, f_date), {})[mid] = val
 
             out_rows.append(
@@ -144,6 +178,16 @@ def ingest_ifrs_directory(
 
         for (eid, p_end, _f_date), m_map in sorted(grouped.items()):
             _validate_ifrs_period_ties(eid, p_end, m_map, csv_path.name)
+
+        for (eid, p_end, _f_date), bm in sorted(bs_grouped.items()):
+            a, l, e = bm.get("TOTAL_ASSETS"), bm.get("TOTAL_LIABILITIES"), bm.get("TOTAL_EQUITY")
+            if a is not None and l is not None and e is not None:
+                diff = abs(a - (l + e))
+                if diff > BS_TOLERANCE_USD_M:
+                    raise ValueError(
+                        f"{csv_path.name} [{eid} {p_end}]: A != L + E "
+                        f"({a} vs {l} + {e}, diff={diff:.2f}M)"
+                    )
 
     if not out_rows:
         return 0, {}
@@ -175,6 +219,30 @@ def ingest_ifrs_directory(
                 source_url     = excluded.source_url;
             """
         )
+
+        if bs_rows:
+            con.executemany(
+                """
+                INSERT INTO raw_balance_sheet_items (
+                    entity_id, accounting_std, reporting_ccy, statement_type,
+                    metric_id, period_end, fiscal_year, fiscal_quarter,
+                    value, filing_date, source_tag, source_url
+                ) VALUES (?, ?, ?, ?, ?, CAST(? AS DATE), ?, ?, ?, CAST(? AS DATE), ?, ?)
+                ON CONFLICT (entity_id, metric_id, period_end, filing_date)
+                DO UPDATE SET
+                    value      = excluded.value,
+                    source_tag = excluded.source_tag,
+                    source_url = excluded.source_url;
+                """,
+                [
+                    (
+                        r["entity_id"], r["accounting_std"], r["reporting_ccy"], r["statement_type"],
+                        r["metric_id"], r["period_end"], r["fiscal_year"], r["fiscal_quarter"],
+                        r["value"], r["filing_date"], r["source_tag"], r["source_url"],
+                    )
+                    for r in bs_rows
+                ],
+            )
 
         for eid in sorted(df["entity_id"].unique()):
             n_q, min_p, max_p = con.execute(
